@@ -32,11 +32,14 @@ class WifiManagerHelper {
 
     fun getLocalIpAddress(): String? {
         try {
-            val interfaces = NetworkInterface.getNetworkInterfaces()?.toList() ?: return null
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
             var fallback: String? = null
-            for (iface in interfaces) {
+            while (interfaces.hasMoreElements()) {
+                val iface = interfaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
-                for (addr in iface.inetAddresses.toList()) {
+                val addresses = iface.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val addr = addresses.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val ip = addr.hostAddress ?: continue
                         if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
@@ -120,8 +123,9 @@ class WifiManagerHelper {
                     } catch (_: Exception) {
                     }
                     try {
-                        val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-                        for (iface in interfaces) {
+                        val interfaces = NetworkInterface.getNetworkInterfaces()
+                        while (interfaces != null && interfaces.hasMoreElements()) {
+                            val iface = interfaces.nextElement()
                             if (!iface.isUp || iface.isLoopback) continue
                             for (ifaceAddr in iface.interfaceAddresses) {
                                 ifaceAddr.broadcast?.let { targets.add(it) }
