@@ -421,8 +421,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         lobbyMode = LobbyMode.BT_HOST
         showScreen(Screen.LOBBY)
         tvLobbyTitle.text = "Bluetooth: Создать игру"
-        tvLobbyStatus.text = "Ожидание подключения по Bluetooth...
-Имя устройства: ${adapter.name ?: deviceDisplayName()}"
+        tvLobbyStatus.text = "Ожидание подключения по Bluetooth...Имя устройства: ${adapter.name ?: deviceDisplayName()}"
         layoutManualIp.visibility = View.GONE
         tvListHeader.visibility = View.GONE
         listLobbyDevices.visibility = View.GONE
@@ -486,8 +485,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         val items = discoveredBtDevices.map { dev ->
             val name = dev.name ?: "Без имени"
             val tag = if (dev.bondState == BluetoothDevice.BOND_BONDED) " [сопряж.]" else ""
-            "$name$tag
-${dev.address}"
+            "$name$tag${dev.address}"
         }
         listAdapter.addAll(items)
         listAdapter.notifyDataSetChanged()
