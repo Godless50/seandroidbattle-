@@ -341,10 +341,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
             deviceName = deviceDisplayName(),
             onPortReady = { ip, port ->
                 runOnUiThread {
-                    tvLobbyStatus.text = "Ожидание игрока в одной Wi-Fi сети...
-
-Ваш IP: $ip:$port
-(Второй телефон найдёт игру автоматически или сможет ввести этот IP)"
+                    tvLobbyStatus.text = "Ожидание игрока в одной Wi-Fi сети...Ваш IP: $ip:$port(Второй телефон найдёт игру автоматически или сможет ввести этот IP)"
                 }
             },
             listener = this
