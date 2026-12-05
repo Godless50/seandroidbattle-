@@ -10,11 +10,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputFilter
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -28,6 +34,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
+import ru.seabattle.lan.audio.SoundManager
+import ru.seabattle.lan.data.TournamentStore
 import ru.seabattle.lan.model.Board
 import ru.seabattle.lan.model.BotAI
 import ru.seabattle.lan.model.ShotOutcome
@@ -41,14 +49,27 @@ import ru.seabattle.lan.ui.BoardView
 
 class MainActivity : AppCompatActivity(), TransportListener {
 
-    private enum class Screen { MENU, LOBBY, PLACEMENT, BATTLE }
+    private enum class Screen { MENU, LOBBY, PLACEMENT, BATTLE, LEADERBOARD }
     private enum class LobbyMode { NONE, WIFI_HOST, WIFI_CLIENT, BT_HOST, BT_CLIENT }
+
+    private val colNames = arrayOf("А", "Б", "В", "Г", "Д", "Е", "Ж", "З", "И", "К")
 
     // Views
     private lateinit var screenMenu: View
     private lateinit var screenLobby: View
     private lateinit var screenPlacement: View
     private lateinit var screenBattle: View
+    private lateinit var screenLeaderboard: View
+
+    private lateinit var tvCaptainName: TextView
+    private lateinit var tvMenuRankSummary: TextView
+    private lateinit var btnMenuSound: TextView
+    private lateinit var btnBattleSound: TextView
+    private lateinit var menuHeroBlock: View
+    private lateinit var cardWifi: View
+    private lateinit var cardBt: View
+    private lateinit var cardBot: View
+    private lateinit var cardLeaderboard: View
 
     private lateinit var tvLobbyTitle: TextView
     private lateinit var tvLobbyStatus: TextView
@@ -65,18 +86,29 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
     private lateinit var tvTurnBanner: TextView
     private lateinit var tvBattleStats: TextView
+    private lateinit var tvCombatLog: TextView
+    private lateinit var tvMyFleetHeader: TextView
     private lateinit var enemyBoardView: BoardView
     private lateinit var myBoardView: BoardView
 
-    // Game & network state
+    private lateinit var btnTabRanking: MaterialButton
+    private lateinit var btnTabHistory: MaterialButton
+    private lateinit var leaderboardListContainer: LinearLayout
+
+    // Managers
+    private lateinit var soundManager: SoundManager
+    private lateinit var tournamentStore: TournamentStore
     private val mainHandler = Handler(Looper.getMainLooper())
     private val wifiHelper = WifiManagerHelper()
     private val btHelper = BluetoothHelper()
     private var transport: GameTransport? = null
+
+    // State
     private var isBotMode = false
     private var isHost = true
     private var lobbyMode = LobbyMode.NONE
     private var remoteName = "Соперник"
+    private var showHistoryTab = false
 
     private val myBoard = Board()
     private val enemyBoard = Board()
@@ -90,6 +122,12 @@ class MainActivity : AppCompatActivity(), TransportListener {
     private var gameOver = false
     private var myRematchRequested = false
     private var opponentRematchRequested = false
+
+    // Match statistics for Tournament Table
+    private var myShotsFired = 0
+    private var myShotsHit = 0
+    private var enemyShotsFired = 0
+    private var enemyShotsHit = 0
 
     // Discovery lists
     private val discoveredWifiHosts = mutableListOf<DiscoveredHost>()
@@ -143,7 +181,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
                 }
                 BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
                     if (lobbyMode == LobbyMode.BT_CLIENT) {
-                        tvLobbyStatus.text = "Поиск завершён. Выберите устройство соперника или нажмите «Искать снова»."
+                        tvLobbyStatus.text = "Поиск завершён. Выберите устройство соперника или нажмите «Искать устройства рядом»."
                     }
                 }
             }
@@ -154,6 +192,10 @@ class MainActivity : AppCompatActivity(), TransportListener {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        tournamentStore = TournamentStore(this)
+        soundManager = SoundManager(this)
+        soundManager.enabled = tournamentStore.isSoundEnabled()
+
         val root = findViewById<View>(R.id.rootContainer)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -163,7 +205,9 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
         bindViews()
         setupListeners()
+        refreshProfileAndSoundUi()
         showScreen(Screen.MENU)
+        animateMenuEntrance()
     }
 
     private fun bindViews() {
@@ -171,6 +215,17 @@ class MainActivity : AppCompatActivity(), TransportListener {
         screenLobby = findViewById(R.id.screenLobby)
         screenPlacement = findViewById(R.id.screenPlacement)
         screenBattle = findViewById(R.id.screenBattle)
+        screenLeaderboard = findViewById(R.id.screenLeaderboard)
+
+        tvCaptainName = findViewById(R.id.tvCaptainName)
+        tvMenuRankSummary = findViewById(R.id.tvMenuRankSummary)
+        btnMenuSound = findViewById(R.id.btnMenuSound)
+        btnBattleSound = findViewById(R.id.btnBattleSound)
+        menuHeroBlock = findViewById(R.id.menuHeroBlock)
+        cardWifi = findViewById(R.id.cardWifi)
+        cardBt = findViewById(R.id.cardBt)
+        cardBot = findViewById(R.id.cardBot)
+        cardLeaderboard = findViewById(R.id.cardLeaderboard)
 
         tvLobbyTitle = findViewById(R.id.tvLobbyTitle)
         tvLobbyStatus = findViewById(R.id.tvLobbyStatus)
@@ -187,8 +242,14 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
         tvTurnBanner = findViewById(R.id.tvTurnBanner)
         tvBattleStats = findViewById(R.id.tvBattleStats)
+        tvCombatLog = findViewById(R.id.tvCombatLog)
+        tvMyFleetHeader = findViewById(R.id.tvMyFleetHeader)
         enemyBoardView = findViewById(R.id.enemyBoardView)
         myBoardView = findViewById(R.id.myBoardView)
+
+        btnTabRanking = findViewById(R.id.btnTabRanking)
+        btnTabHistory = findViewById(R.id.btnTabHistory)
+        leaderboardListContainer = findViewById(R.id.leaderboardListContainer)
 
         listAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
         listLobbyDevices.adapter = listAdapter
@@ -205,29 +266,100 @@ class MainActivity : AppCompatActivity(), TransportListener {
     }
 
     private fun setupListeners() {
-        findViewById<MaterialButton>(R.id.btnWifiHost).setOnClickListener { openWifiHost() }
-        findViewById<MaterialButton>(R.id.btnWifiJoin).setOnClickListener { openWifiClient() }
-        findViewById<MaterialButton>(R.id.btnBtHost).setOnClickListener {
+        findViewById<View>(R.id.btnProfileBadge).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playClick()
+            showEditNameDialog()
+        }
+
+        val toggleSound: (View) -> Unit = { v ->
+            pulseView(v)
+            val next = !soundManager.enabled
+            soundManager.enabled = next
+            tournamentStore.setSoundEnabled(next)
+            refreshProfileAndSoundUi()
+            if (next) soundManager.playRadar()
+        }
+        btnMenuSound.setOnClickListener(toggleSound)
+        btnBattleSound.setOnClickListener(toggleSound)
+
+        findViewById<MaterialButton>(R.id.btnWifiHost).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playRadar()
+            openWifiHost()
+        }
+        findViewById<MaterialButton>(R.id.btnWifiJoin).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playRadar()
+            openWifiClient()
+        }
+        findViewById<MaterialButton>(R.id.btnBtHost).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playRadar()
             withBluetoothReady { openBtHost() }
         }
-        findViewById<MaterialButton>(R.id.btnBtJoin).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnBtJoin).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playRadar()
             withBluetoothReady { openBtClient() }
         }
-        findViewById<MaterialButton>(R.id.btnPlayBot).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnPlayBot).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playRadar()
             cleanupConnections()
             isBotMode = true
             isHost = true
-            remoteName = "Бот"
+            remoteName = "Адмирал Бот"
             botAI.reset()
             startPlacementPhase()
         }
+        cardLeaderboard.setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playClick()
+            openLeaderboard()
+        }
+
+        findViewById<MaterialButton>(R.id.btnLeaderboardBack).setOnClickListener {
+            soundManager.playClick()
+            refreshProfileAndSoundUi()
+            showScreen(Screen.MENU)
+            animateMenuEntrance()
+        }
+        btnTabRanking.setOnClickListener {
+            soundManager.playClick()
+            showHistoryTab = false
+            renderLeaderboard()
+        }
+        btnTabHistory.setOnClickListener {
+            soundManager.playClick()
+            showHistoryTab = true
+            renderLeaderboard()
+        }
+        findViewById<MaterialButton>(R.id.btnResetLeaderboard).setOnClickListener {
+            soundManager.playClick()
+            AlertDialog.Builder(this)
+                .setTitle("Сбросить таблицу?")
+                .setMessage("Весь рейтинг капитанов и история боёв будут очищены.")
+                .setPositiveButton("Сбросить") { _, _ ->
+                    tournamentStore.clearAll()
+                    renderLeaderboard()
+                    refreshProfileAndSoundUi()
+                    toast("Турнирная таблица очищена")
+                }
+                .setNegativeButton("Отмена", null)
+                .show()
+        }
 
         findViewById<MaterialButton>(R.id.btnLobbyBack).setOnClickListener {
+            soundManager.playClick()
             cleanupConnections()
+            refreshProfileAndSoundUi()
             showScreen(Screen.MENU)
+            animateMenuEntrance()
         }
 
         findViewById<MaterialButton>(R.id.btnConnectIp).setOnClickListener {
+            soundManager.playClick()
             val raw = etManualIp.text.toString().trim()
             if (raw.isEmpty()) {
                 toast("Введите IP-адрес хоста")
@@ -237,21 +369,22 @@ class MainActivity : AppCompatActivity(), TransportListener {
             val ip = parts[0]
             val port = parts.getOrNull(1)?.toIntOrNull() ?: WifiManagerHelper.DEFAULT_TCP_PORT
             tvLobbyStatus.text = "Подключение к $ip:$port..."
-            wifiHelper.connectToHost(ip, port, deviceDisplayName(), this)
+            wifiHelper.connectToHost(ip, port, currentPlayerName(), this)
         }
 
         listLobbyDevices.setOnItemClickListener { _, _, position, _ ->
+            soundManager.playClick()
             when (lobbyMode) {
                 LobbyMode.WIFI_CLIENT -> {
                     val host = discoveredWifiHosts.getOrNull(position) ?: return@setOnItemClickListener
                     tvLobbyStatus.text = "Подключение к ${host.name} (${host.ip})..."
-                    wifiHelper.connectToHost(host.ip, host.port, deviceDisplayName(), this)
+                    wifiHelper.connectToHost(host.ip, host.port, currentPlayerName(), this)
                 }
                 LobbyMode.BT_CLIENT -> {
                     val device = discoveredBtDevices.getOrNull(position) ?: return@setOnItemClickListener
                     val adapter = bluetoothAdapter ?: return@setOnItemClickListener
                     tvLobbyStatus.text = "Подключение по Bluetooth..."
-                    btHelper.connectToDevice(adapter, device, deviceDisplayName(), this)
+                    btHelper.connectToDevice(adapter, device, currentPlayerName(), this)
                 }
                 else -> Unit
             }
@@ -263,35 +396,48 @@ class MainActivity : AppCompatActivity(), TransportListener {
                 if (nextIndex < Board.STANDARD_FLEET.size) {
                     val len = Board.STANDARD_FLEET[nextIndex]
                     if (myBoard.placeShip(x, y, len, placeHorizontal)) {
+                        soundManager.playShipPlace()
+                        placementBoardView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        placementBoardView.triggerPlaceRipple(myBoard.ships.last().cells)
                         updatePlacementUi()
                     } else {
+                        soundManager.playClick()
                         toast("Нельзя поставить здесь (корабли не должны касаться)")
                     }
                 }
             }
         }
 
-        btnRotateShip.setOnClickListener {
+        btnRotateShip.setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playClick()
             placeHorizontal = !placeHorizontal
             updatePlacementUi()
         }
 
-        findViewById<MaterialButton>(R.id.btnRandomFleet).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnRandomFleet).setOnClickListener { v ->
+            pulseView(v)
             if (!myReady) {
+                soundManager.playShipPlace()
                 myBoard.randomizeFleet()
+                placementBoardView.triggerPlaceRipple(myBoard.ships.flatMap { it.cells })
                 updatePlacementUi()
             }
         }
 
-        findViewById<MaterialButton>(R.id.btnClearFleet).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnClearFleet).setOnClickListener { v ->
+            pulseView(v)
             if (!myReady) {
+                soundManager.playClick()
                 myBoard.clear()
                 updatePlacementUi()
             }
         }
 
-        btnReadyBattle.setOnClickListener {
+        btnReadyBattle.setOnClickListener { v ->
+            pulseView(v)
             if (!myBoard.isFleetComplete()) return@setOnClickListener
+            soundManager.playRadar()
             myReady = true
             btnReadyBattle.isEnabled = false
             if (isBotMode) {
@@ -299,9 +445,9 @@ class MainActivity : AppCompatActivity(), TransportListener {
                 startBattlePhase()
             } else {
                 tvPlacementHint.text = if (opponentReady) {
-                    "Оба игрока готовы! Начинаем..."
+                    "Оба капитана готовы! Выходим в море..."
                 } else {
-                    "Вы готовы! Ждём, пока соперник расставит корабли..."
+                    "Вы готовы! Ждём, пока $remoteName расставит корабли..."
                 }
                 transport?.send(NetMessage.Ready)
                 if (opponentReady) {
@@ -311,10 +457,12 @@ class MainActivity : AppCompatActivity(), TransportListener {
         }
 
         findViewById<MaterialButton>(R.id.btnPlacementExit).setOnClickListener {
+            soundManager.playClick()
             confirmExitToMenu()
         }
 
         findViewById<MaterialButton>(R.id.btnBattleExit).setOnClickListener {
+            soundManager.playClick()
             confirmExitToMenu()
         }
 
@@ -323,6 +471,229 @@ class MainActivity : AppCompatActivity(), TransportListener {
         }
     }
 
+    // --- Profile & Animations ---
+
+    private fun currentPlayerName(): String = tournamentStore.getPlayerName()
+
+    private fun refreshProfileAndSoundUi() {
+        val name = currentPlayerName()
+        tvCaptainName.text = "Капитан: $name"
+        tvMenuRankSummary.text = tournamentStore.getPlayerRankSummary(name)
+        val icon = if (soundManager.enabled) "🔊" else "🔇"
+        btnMenuSound.text = icon
+        btnBattleSound.text = icon
+    }
+
+    private fun showEditNameDialog() {
+        val input = EditText(this).apply {
+            setText(currentPlayerName())
+            hint = "Введите позывной капитана"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            filters = arrayOf(InputFilter.LengthFilter(24))
+            setSelection(text.length)
+        }
+        val wrap = LinearLayout(this).apply {
+            setPadding(52, 24, 52, 8)
+            addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Имя капитана")
+            .setMessage("Это имя увидят соперники по Wi-Fi/Bluetooth и оно попадёт в турнирную таблицу.")
+            .setView(wrap)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val entered = input.text.toString().trim()
+                if (entered.isNotEmpty()) {
+                    tournamentStore.setPlayerName(entered)
+                    refreshProfileAndSoundUi()
+                    soundManager.playRadar()
+                    toast("Позывной обновлён: $entered")
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun animateMenuEntrance() {
+        val items = listOf(menuHeroBlock, cardWifi, cardBt, cardBot, cardLeaderboard)
+        val interp = DecelerateInterpolator()
+        items.forEachIndexed { idx, view ->
+            view.alpha = 0f
+            view.translationY = 42f
+            view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(idx * 55L)
+                .setDuration(320L)
+                .setInterpolator(interp)
+                .start()
+        }
+    }
+
+    private fun pulseView(view: View) {
+        view.animate().cancel()
+        view.scaleX = 0.94f
+        view.scaleY = 0.94f
+        view.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(150L)
+            .start()
+    }
+
+    // --- Tournament Leaderboard Screen ---
+
+    private fun openLeaderboard() {
+        showScreen(Screen.LEADERBOARD)
+        renderLeaderboard()
+    }
+
+    private fun renderLeaderboard() {
+        leaderboardListContainer.removeAllViews()
+        val myName = currentPlayerName()
+
+        if (!showHistoryTab) {
+            btnTabRanking.alpha = 1.0f
+            btnTabHistory.alpha = 0.65f
+            val standings = tournamentStore.getStandings()
+            if (standings.isEmpty()) {
+                leaderboardListContainer.addView(makeEmptyStateText("Пока нет завершённых боёв.\nСыграйте по Wi-Fi, Bluetooth или с ботом!"))
+                return
+            }
+            standings.forEachIndexed { index, st ->
+                val medal = when (index) {
+                    0 -> "🥇"
+                    1 -> "🥈"
+                    2 -> "🥉"
+                    else -> "#${index + 1}"
+                }
+                val isMe = st.name.equals(myName, ignoreCase = true)
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = ContextCompat.getDrawable(
+                        this@MainActivity,
+                        if (isMe) R.drawable.bg_card_gold else R.drawable.bg_card
+                    )
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(10) }
+                }
+
+                val rankTv = TextView(this).apply {
+                    text = medal
+                    textSize = if (index < 3) 22f else 16f
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_gold))
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(42), LinearLayout.LayoutParams.WRAP_CONTENT)
+                }
+
+                val infoCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = dp(8)
+                    }
+                }
+                val nameTv = TextView(this).apply {
+                    text = if (isMe) "${st.name} (Вы)" else st.name
+                    textSize = 16f
+                    setTextColor(Color.WHITE)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                val subTv = TextView(this).apply {
+                    text = "Побед: ${st.wins}  •  Пораж.: ${st.losses}  •  Винрейт: ${st.winRate}%  •  Точн.: ${st.accuracy}%"
+                    textSize = 12f
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                }
+                infoCol.addView(nameTv)
+                infoCol.addView(subTv)
+
+                val ptsTv = TextView(this).apply {
+                    text = "${st.points}\nочк."
+                    gravity = Gravity.END
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_cyan))
+                }
+
+                card.addView(rankTv)
+                card.addView(infoCol)
+                card.addView(ptsTv)
+                leaderboardListContainer.addView(card)
+            }
+        } else {
+            btnTabRanking.alpha = 0.65f
+            btnTabHistory.alpha = 1.0f
+            val history = tournamentStore.getHistory()
+            if (history.isEmpty()) {
+                leaderboardListContainer.addView(makeEmptyStateText("История боёв пока пуста."))
+                return
+            }
+            for (m in history) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(8) }
+                }
+                val topRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val outcomeTv = TextView(this).apply {
+                    text = if (m.won) "🏆 ПОБЕДА (+${m.pointsEarned})" else "💥 ПОРАЖЕНИЕ (+${m.pointsEarned})"
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(
+                        ContextCompat.getColor(
+                            this@MainActivity,
+                            if (m.won) R.color.accent_green else R.color.accent_red
+                        )
+                    )
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val metaTv = TextView(this).apply {
+                    text = "${m.mode} • ${m.timestamp}"
+                    textSize = 11f
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                }
+                topRow.addView(outcomeTv)
+                topRow.addView(metaTv)
+
+                val detailTv = TextView(this).apply {
+                    text = "${m.playerName} vs ${m.opponentName}   |   Корабли: ${m.mySunk}:${m.enemySunk}   |   Точн.: ${m.accuracy}%"
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    setPadding(0, dp(4), 0, 0)
+                }
+                card.addView(topRow)
+                card.addView(detailTv)
+                leaderboardListContainer.addView(card)
+            }
+        }
+    }
+
+    private fun makeEmptyStateText(msg: String): TextView {
+        return TextView(this).apply {
+            text = msg
+            gravity = Gravity.CENTER
+            textSize = 15f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            setPadding(dp(20), dp(48), dp(20), dp(48))
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     // --- Wi-Fi Lobby ---
 
     private fun openWifiHost() {
@@ -330,7 +701,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         isBotMode = false
         lobbyMode = LobbyMode.WIFI_HOST
         showScreen(Screen.LOBBY)
-        tvLobbyTitle.text = "Wi-Fi: Создать игру"
+        tvLobbyTitle.text = "📡 Wi-Fi: Создать игру"
         tvLobbyStatus.text = "Запуск сервера..."
         layoutManualIp.visibility = View.GONE
         btnLobbyAction.visibility = View.GONE
@@ -338,10 +709,10 @@ class MainActivity : AppCompatActivity(), TransportListener {
         listLobbyDevices.visibility = View.GONE
 
         wifiHelper.startHost(
-            deviceName = deviceDisplayName(),
+            deviceName = currentPlayerName(),
             onPortReady = { ip, port ->
                 runOnUiThread {
-                    tvLobbyStatus.text = "Ожидание игрока в одной Wi-Fi сети...Ваш IP: $ip:$port(Второй телефон найдёт игру автоматически или сможет ввести этот IP)"
+                    tvLobbyStatus.text = "Ожидание игрока в одной Wi-Fi сети...\n\nКапитан: ${currentPlayerName()}\nВаш IP: $ip:$port\n(Второй телефон найдёт игру автоматически или сможет ввести этот IP)"
                 }
             },
             listener = this
@@ -355,7 +726,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         discoveredWifiHosts.clear()
         listAdapter.clear()
         showScreen(Screen.LOBBY)
-        tvLobbyTitle.text = "Wi-Fi: Поиск игры"
+        tvLobbyTitle.text = "📡 Wi-Fi: Поиск игры"
         tvLobbyStatus.text = "Ищем игры в локальной Wi-Fi сети..."
         layoutManualIp.visibility = View.VISIBLE
         btnLobbyAction.visibility = View.GONE
@@ -370,10 +741,10 @@ class MainActivity : AppCompatActivity(), TransportListener {
                 discoveredWifiHosts.addAll(hosts)
                 listAdapter.clear()
                 if (hosts.isEmpty()) {
-                    tvLobbyStatus.text = "Ищем игры в локальной Wi-Fi сети... (на втором телефоне нажмите «Создать игру»)"
+                    tvLobbyStatus.text = "Ищем игры в локальной Wi-Fi сети... (на втором телефоне нажмите «Создать»)"
                 } else {
                     tvLobbyStatus.text = "Найдено игр: ${hosts.size}. Нажмите на игру для подключения."
-                    listAdapter.addAll(hosts.map { "${it.name}  —  ${it.ip}:${it.port}" })
+                    listAdapter.addAll(hosts.map { "⚓ ${it.name}  —  ${it.ip}:${it.port}" })
                 }
                 listAdapter.notifyDataSetChanged()
             }
@@ -420,21 +791,22 @@ class MainActivity : AppCompatActivity(), TransportListener {
         isBotMode = false
         lobbyMode = LobbyMode.BT_HOST
         showScreen(Screen.LOBBY)
-        tvLobbyTitle.text = "Bluetooth: Создать игру"
-        tvLobbyStatus.text = "Ожидание подключения по Bluetooth...Имя устройства: ${adapter.name ?: deviceDisplayName()}"
+        tvLobbyTitle.text = "🔵 Bluetooth: Создать"
+        tvLobbyStatus.text = "Ожидание подключения по Bluetooth...\nКапитан: ${currentPlayerName()}\nУстройство: ${adapter.name ?: currentPlayerName()}"
         layoutManualIp.visibility = View.GONE
         tvListHeader.visibility = View.GONE
         listLobbyDevices.visibility = View.GONE
         btnLobbyAction.visibility = View.VISIBLE
         btnLobbyAction.text = "Сделать телефон видимым (5 мин)"
         btnLobbyAction.setOnClickListener {
+            soundManager.playRadar()
             val discoverableIntent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
                 putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300)
             }
             startActivity(discoverableIntent)
         }
 
-        btHelper.startHost(adapter, deviceDisplayName(), this)
+        btHelper.startHost(adapter, currentPlayerName(), this)
     }
 
     @SuppressLint("MissingPermission")
@@ -445,7 +817,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         lobbyMode = LobbyMode.BT_CLIENT
         discoveredBtDevices.clear()
         showScreen(Screen.LOBBY)
-        tvLobbyTitle.text = "Bluetooth: Найти игрока"
+        tvLobbyTitle.text = "🔵 Bluetooth: Поиск"
         tvLobbyStatus.text = "Выберите сопряжённое устройство или дождитесь обнаружения нового..."
         layoutManualIp.visibility = View.GONE
         tvListHeader.visibility = View.VISIBLE
@@ -453,7 +825,10 @@ class MainActivity : AppCompatActivity(), TransportListener {
         listLobbyDevices.visibility = View.VISIBLE
         btnLobbyAction.visibility = View.VISIBLE
         btnLobbyAction.text = "Искать устройства рядом"
-        btnLobbyAction.setOnClickListener { startBtScan(adapter) }
+        btnLobbyAction.setOnClickListener {
+            soundManager.playRadar()
+            startBtScan(adapter)
+        }
 
         adapter.bondedDevices?.forEach { device ->
             discoveredBtDevices.add(device)
@@ -485,7 +860,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         val items = discoveredBtDevices.map { dev ->
             val name = dev.name ?: "Без имени"
             val tag = if (dev.bondState == BluetoothDevice.BOND_BONDED) " [сопряж.]" else ""
-            "$name$tag${dev.address}"
+            "$name$tag\n${dev.address}"
         }
         listAdapter.addAll(items)
         listAdapter.notifyDataSetChanged()
@@ -499,7 +874,8 @@ class MainActivity : AppCompatActivity(), TransportListener {
             this.isHost = isHost
             this.lobbyMode = LobbyMode.NONE
             unregisterBtReceiver()
-            toast("Подключено (${transport.label})")
+            soundManager.playRadar()
+            toast("Соединение установлено (${transport.label})")
             startPlacementPhase()
         }
     }
@@ -508,15 +884,16 @@ class MainActivity : AppCompatActivity(), TransportListener {
         runOnUiThread {
             when (message) {
                 is NetMessage.Hello -> {
-                    remoteName = message.name
+                    remoteName = message.name.trim().ifEmpty { "Соперник" }
                     updateBattleUi()
                 }
                 NetMessage.Ready -> {
                     opponentReady = true
+                    soundManager.playRadar()
                     if (myReady) {
                         startBattlePhase()
                     } else {
-                        tvPlacementHint.text = "Соперник уже готов! Завершите расстановку флота."
+                        tvPlacementHint.text = "$remoteName уже готов! Завершите расстановку флота."
                     }
                 }
                 is NetMessage.Shot -> {
@@ -527,6 +904,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
                 }
                 NetMessage.Rematch -> {
                     opponentRematchRequested = true
+                    soundManager.playRadar()
                     if (myRematchRequested) {
                         startPlacementPhase()
                     } else {
@@ -534,7 +912,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
                     }
                 }
                 NetMessage.Disconnect -> {
-                    onDisconnected("Соперник вышел из игры")
+                    onDisconnected("$remoteName вышел из боя")
                 }
             }
         }
@@ -545,7 +923,9 @@ class MainActivity : AppCompatActivity(), TransportListener {
             if (isBotMode || transport == null) return@runOnUiThread
             cleanupConnections()
             toast(reason)
+            refreshProfileAndSoundUi()
             showScreen(Screen.MENU)
+            animateMenuEntrance()
         }
     }
 
@@ -578,14 +958,14 @@ class MainActivity : AppCompatActivity(), TransportListener {
     private fun updatePlacementUi() {
         placementBoardView.invalidate()
         val idx = myBoard.ships.size
-        val dirText = if (placeHorizontal) "горизонтально" else "вертикально"
+        val dirText = if (placeHorizontal) "горизонтально →" else "вертикально ↓"
         btnRotateShip.text = if (placeHorizontal) "Повернуть (→)" else "Повернуть (↓)"
         if (idx < Board.STANDARD_FLEET.size) {
             val len = Board.STANDARD_FLEET[idx]
             tvPlacementHint.text = "Корабль ${idx + 1}/10: $len-палубный ($dirText)"
             btnReadyBattle.isEnabled = false
         } else {
-            tvPlacementHint.text = "Флот готов! Нажмите «Готов к бою!»"
+            tvPlacementHint.text = "Весь флот готов! Нажмите «Готов к бою!»"
             btnReadyBattle.isEnabled = !myReady
         }
     }
@@ -596,28 +976,59 @@ class MainActivity : AppCompatActivity(), TransportListener {
         gameOver = false
         waitingShotResult = false
         myTurn = isHost
+        myShotsFired = 0
+        myShotsHit = 0
+        enemyShotsFired = 0
+        enemyShotsHit = 0
+
+        tvMyFleetHeader.text = "Флот капитана ${currentPlayerName()}"
+        tvCombatLog.text = if (myTurn) "Нажмите на клетку радара соперника для залпа!" else "Приготовьтесь — первый залп делает $remoteName"
         showScreen(Screen.BATTLE)
+        soundManager.playRadar()
         updateBattleUi()
+    }
+
+    private fun coordLabel(x: Int, y: Int): String {
+        val col = colNames.getOrElse(x) { "?" }
+        return "$col${y + 1}"
     }
 
     private fun handlePlayerShot(x: Int, y: Int) {
         if (gameOver || !myTurn || waitingShotResult) return
         if (!enemyBoard.canShootAt(x, y)) return
 
+        myShotsFired++
+        soundManager.playShot()
+        enemyBoardView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+
         if (isBotMode) {
             val (outcome, sunkCells) = botAI.board.receiveShot(x, y)
             handleShotResult(x, y, outcome, sunkCells)
         } else {
             waitingShotResult = true
+            tvCombatLog.text = "Залп по ${coordLabel(x, y)}..."
             transport?.send(NetMessage.Shot(x, y))
         }
     }
 
     private fun handleIncomingShot(x: Int, y: Int) {
         if (gameOver) return
+        enemyShotsFired++
         val (outcome, sunkCells) = myBoard.receiveShot(x, y)
+        if (outcome == ShotOutcome.HIT || outcome == ShotOutcome.SUNK) {
+            enemyShotsHit++
+        }
         transport?.send(NetMessage.ShotResult(x, y, outcome, sunkCells))
-        myBoardView.invalidate()
+        myBoardView.triggerShotEffect(x, y, outcome, sunkCells)
+        playOutcomeSound(outcome)
+
+        val coord = coordLabel(x, y)
+        tvCombatLog.text = when (outcome) {
+            ShotOutcome.MISS -> "$remoteName выстрелил в $coord — МИМО!"
+            ShotOutcome.HIT -> "$remoteName попал в наш корабль ($coord)!"
+            ShotOutcome.SUNK -> "$remoteName потопил наш корабль ($coord)!"
+            ShotOutcome.ALREADY_SHOT -> tvCombatLog.text
+        }
 
         if (myBoard.allOwnShipsSunk()) {
             finishGame(won = false)
@@ -636,8 +1047,20 @@ class MainActivity : AppCompatActivity(), TransportListener {
         sunkCells: List<Pair<Int, Int>>
     ) {
         waitingShotResult = false
+        if (outcome == ShotOutcome.HIT || outcome == ShotOutcome.SUNK) {
+            myShotsHit++
+        }
         enemyBoard.applyRemoteShotResult(x, y, outcome, sunkCells)
-        enemyBoardView.invalidate()
+        enemyBoardView.triggerShotEffect(x, y, outcome, sunkCells)
+        playOutcomeSound(outcome)
+
+        val coord = coordLabel(x, y)
+        tvCombatLog.text = when (outcome) {
+            ShotOutcome.MISS -> "Залп $coord — ВСПЛЕСК (мимо)"
+            ShotOutcome.HIT -> "Залп $coord — ПОПАДАНИЕ! Стреляйте ещё!"
+            ShotOutcome.SUNK -> "Залп $coord — КОРАБЛЬ ПОТОПЛЕН! Огонь!"
+            ShotOutcome.ALREADY_SHOT -> tvCombatLog.text
+        }
 
         if (enemyBoard.sunkEnemyShipsCount >= Board.STANDARD_FLEET.size) {
             finishGame(won = true)
@@ -651,19 +1074,40 @@ class MainActivity : AppCompatActivity(), TransportListener {
                 scheduleBotTurn()
             }
         } else {
-            // HIT or SUNK keeps the turn!
             myTurn = true
             updateBattleUi()
+        }
+    }
+
+    private fun playOutcomeSound(outcome: ShotOutcome) {
+        when (outcome) {
+            ShotOutcome.MISS -> soundManager.playSplash()
+            ShotOutcome.HIT -> soundManager.playHit()
+            ShotOutcome.SUNK -> soundManager.playSunk()
+            ShotOutcome.ALREADY_SHOT -> Unit
         }
     }
 
     private fun scheduleBotTurn() {
         mainHandler.postDelayed({
             if (!isBotMode || gameOver || myTurn) return@postDelayed
+            enemyShotsFired++
             val (bx, by) = botAI.chooseShot(myBoard)
-            val (outcome, _) = myBoard.receiveShot(bx, by)
+            val (outcome, sunkCells) = myBoard.receiveShot(bx, by)
+            if (outcome == ShotOutcome.HIT || outcome == ShotOutcome.SUNK) {
+                enemyShotsHit++
+            }
             botAI.recordOutcome(bx, by, outcome)
-            myBoardView.invalidate()
+            myBoardView.triggerShotEffect(bx, by, outcome, sunkCells)
+            playOutcomeSound(outcome)
+
+            val coord = coordLabel(bx, by)
+            tvCombatLog.text = when (outcome) {
+                ShotOutcome.MISS -> "Адмирал Бот выстрелил в $coord — мимо!"
+                ShotOutcome.HIT -> "Адмирал Бот попал в $coord!"
+                ShotOutcome.SUNK -> "Адмирал Бот потопил корабль ($coord)!"
+                ShotOutcome.ALREADY_SHOT -> tvCombatLog.text
+            }
 
             if (myBoard.allOwnShipsSunk()) {
                 finishGame(won = false)
@@ -676,40 +1120,68 @@ class MainActivity : AppCompatActivity(), TransportListener {
                 updateBattleUi()
                 scheduleBotTurn()
             }
-        }, 550)
+        }, 620)
     }
 
     private fun updateBattleUi() {
         val myLeft = myBoard.remainingOwnShips()
         val enemyLeft = (Board.STANDARD_FLEET.size - enemyBoard.sunkEnemyShipsCount).coerceAtLeast(0)
         val modeLabel = if (isBotMode) "Бот" else (transport?.label ?: "Сеть")
-        tvBattleStats.text = "Ваши: $myLeft  |  $remoteName: $enemyLeft  ($modeLabel)"
+        tvBattleStats.text = "${currentPlayerName()}: $myLeft  |  $remoteName: $enemyLeft  ($modeLabel)"
+
+        enemyBoardView.highlightActiveTurn = (!gameOver && myTurn)
 
         if (gameOver) return
         if (myTurn) {
-            tvTurnBanner.text = "ВАШ ХОД"
+            tvTurnBanner.text = "🎯 ВАШ ХОД — ОГОНЬ!"
             tvTurnBanner.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
         } else {
-            tvTurnBanner.text = "ХОД СОПЕРНИКА..."
+            tvTurnBanner.text = "⏳ ХОД СОПЕРНИКА..."
             tvTurnBanner.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
         }
+        pulseView(tvTurnBanner)
         myBoardView.invalidate()
         enemyBoardView.invalidate()
     }
 
     private fun finishGame(won: Boolean) {
         gameOver = true
-        tvTurnBanner.text = if (won) "ПОБЕДА!" else "ПОРАЖЕНИЕ"
+        enemyBoardView.highlightActiveTurn = false
+        tvTurnBanner.text = if (won) "🏆 ПОБЕДА!" else "💥 ПОРАЖЕНИЕ"
         tvTurnBanner.setTextColor(
-            ContextCompat.getColor(this, if (won) R.color.accent_green else R.color.accent_red)
+            ContextCompat.getColor(this, if (won) R.color.accent_gold else R.color.accent_red)
         )
         updateBattleUi()
 
+        if (won) soundManager.playVictory() else soundManager.playDefeat()
+
+        val modeLabel = if (isBotMode) "Бот" else (transport?.label ?: "Сеть")
+        val earnedPoints = tournamentStore.recordMatch(
+            myName = currentPlayerName(),
+            opponentName = remoteName,
+            mode = modeLabel,
+            won = won,
+            myShipsSunkByEnemy = myBoard.sunkOwnShips(),
+            enemyShipsSunkByMe = enemyBoard.sunkEnemyShipsCount,
+            myShotsFired = myShotsFired,
+            myShotsHit = myShotsHit,
+            enemyShotsFired = enemyShotsFired,
+            enemyShotsHit = enemyShotsHit
+        )
+        val acc = if (myShotsFired > 0) (myShotsHit * 100) / myShotsFired else 0
+
+        val summary = if (won) {
+            "Весь флот капитана $remoteName потоплен!\n\nТочность: $acc%\nНачислено очков в турнир: +$earnedPoints"
+        } else {
+            "Капитан $remoteName потопил ваш флот.\n\nПотоплено врагов: ${enemyBoard.sunkEnemyShipsCount}/10\nТочность: $acc%\nОчки в турнир: +$earnedPoints"
+        }
+
         AlertDialog.Builder(this)
-            .setTitle(if (won) "Победа!" else "Флот потоплен")
-            .setMessage(if (won) "Вы уничтожили все корабли соперника." else "Соперник потопил все ваши корабли.")
+            .setTitle(if (won) "🏆 Победа в сражении!" else "💥 Флот потоплен")
+            .setMessage(summary)
             .setCancelable(false)
             .setPositiveButton("Реванш") { _, _ ->
+                soundManager.playRadar()
                 if (isBotMode) {
                     botAI.reset()
                     startPlacementPhase()
@@ -723,9 +1195,18 @@ class MainActivity : AppCompatActivity(), TransportListener {
                     }
                 }
             }
-            .setNegativeButton("В меню") { _, _ ->
+            .setNeutralButton("Турнир") { _, _ ->
+                soundManager.playClick()
                 cleanupConnections()
+                refreshProfileAndSoundUi()
+                openLeaderboard()
+            }
+            .setNegativeButton("В меню") { _, _ ->
+                soundManager.playClick()
+                cleanupConnections()
+                refreshProfileAndSoundUi()
                 showScreen(Screen.MENU)
+                animateMenuEntrance()
             }
             .show()
     }
@@ -737,19 +1218,34 @@ class MainActivity : AppCompatActivity(), TransportListener {
             .setTitle("Выйти в меню?")
             .setMessage("Текущая партия и соединение будут закрыты.")
             .setPositiveButton("Выйти") { _, _ ->
+                soundManager.playClick()
                 transport?.send(NetMessage.Disconnect)
                 cleanupConnections()
+                refreshProfileAndSoundUi()
                 showScreen(Screen.MENU)
+                animateMenuEntrance()
             }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
     private fun showScreen(screen: Screen) {
-        screenMenu.visibility = if (screen == Screen.MENU) View.VISIBLE else View.GONE
-        screenLobby.visibility = if (screen == Screen.LOBBY) View.VISIBLE else View.GONE
-        screenPlacement.visibility = if (screen == Screen.PLACEMENT) View.VISIBLE else View.GONE
-        screenBattle.visibility = if (screen == Screen.BATTLE) View.VISIBLE else View.GONE
+        val mapping = listOf(
+            Pair(Screen.MENU, screenMenu),
+            Pair(Screen.LOBBY, screenLobby),
+            Pair(Screen.PLACEMENT, screenPlacement),
+            Pair(Screen.BATTLE, screenBattle),
+            Pair(Screen.LEADERBOARD, screenLeaderboard)
+        )
+        for ((target, view) in mapping) {
+            if (target == screen) {
+                view.alpha = 0f
+                view.visibility = View.VISIBLE
+                view.animate().alpha(1f).setDuration(220L).start()
+            } else {
+                view.visibility = View.GONE
+            }
+        }
     }
 
     private fun cleanupConnections() {
@@ -781,8 +1277,6 @@ class MainActivity : AppCompatActivity(), TransportListener {
         }
     }
 
-    private fun deviceDisplayName(): String = Build.MODEL ?: "Android"
-
     private fun toast(msg: String) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
@@ -790,5 +1284,6 @@ class MainActivity : AppCompatActivity(), TransportListener {
     override fun onDestroy() {
         super.onDestroy()
         cleanupConnections()
+        soundManager.release()
     }
 }

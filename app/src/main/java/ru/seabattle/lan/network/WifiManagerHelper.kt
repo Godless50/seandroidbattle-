@@ -183,7 +183,6 @@ class WifiManagerHelper {
                             hosts[ip] = DiscoveredHost(name, ip, port, System.currentTimeMillis())
                         }
                     } catch (_: Exception) {
-                        // Receive timeout is expected to prune stale hosts
                     }
                     val now = System.currentTimeMillis()
                     hosts.entries.removeIf { now - it.value.lastSeenMs > 5000 }

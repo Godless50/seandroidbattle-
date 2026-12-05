@@ -53,7 +53,6 @@ class Board {
         val cells = getShipCells(startX, startY, length, horizontal)
         for ((x, y) in cells) {
             if (!isInBounds(x, y)) return false
-            // Check cell itself and all 8 neighbors (classic Russian Battleship rule)
             for (dy in -1..1) {
                 for (dx in -1..1) {
                     val nx = x + dx
@@ -119,7 +118,6 @@ class Board {
             return Pair(ShotOutcome.MISS, emptyList())
         }
 
-        // Hit a ship
         grid[y][x] = CellState.HIT
         val hitShip = ships.firstOrNull { it.cells.contains(Pair(x, y)) }
         if (hitShip != null) {
@@ -177,6 +175,8 @@ class Board {
     fun isFleetComplete(): Boolean = ships.size == STANDARD_FLEET.size
 
     fun remainingOwnShips(): Int = ships.count { !it.isSunk() }
+
+    fun sunkOwnShips(): Int = ships.count { it.isSunk() }
 
     fun allOwnShipsSunk(): Boolean = ships.isNotEmpty() && ships.all { it.isSunk() }
 

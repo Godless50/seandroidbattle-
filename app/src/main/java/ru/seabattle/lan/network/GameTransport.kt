@@ -50,7 +50,7 @@ class StreamTransport(
                     close()
                     listener.onDisconnected("Соперник отключился")
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 if (!closed.get()) {
                     close()
                     listener.onDisconnected("Соединение разорвано")

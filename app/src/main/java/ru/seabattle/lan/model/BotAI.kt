@@ -25,7 +25,6 @@ class BotAI {
             }
         }
 
-        // Checkerboard hunt pattern first for efficiency, then any valid cell
         val preferred = mutableListOf<Pair<Int, Int>>()
         val fallback = mutableListOf<Pair<Int, Int>>()
         for (y in 0 until Board.SIZE) {
@@ -44,7 +43,6 @@ class BotAI {
             ShotOutcome.HIT -> {
                 activeShipHits.add(Pair(x, y))
                 if (activeShipHits.size >= 2) {
-                    // Focus along ship axis
                     pendingTargets.clear()
                     val sameRow = activeShipHits.all { it.second == activeShipHits.first().second }
                     if (sameRow) {

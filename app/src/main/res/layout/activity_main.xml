@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark">
 
-    <!-- SCREEN 1: MAIN MENU -->
+    <!-- ANIMATED NAVAL OCEAN & RADAR BACKDROP -->
+    <ru.seabattle.lan.ui.OceanBackgroundView
+        android:id="@+id/oceanBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- SCREEN 1: COLORFUL ANIMATED MAIN MENU -->
     <ScrollView
         android:id="@+id/screenMenu"
         android:layout_width="match_parent"
@@ -17,52 +24,127 @@
             android:layout_height="wrap_content"
             android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:padding="20dp">
+            android:padding="18dp">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:letterSpacing="0.08"
-                android:text="МОРСКОЙ БОЙ"
-                android:textColor="@color/accent_cyan"
-                android:textSize="30sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="24dp"
-                android:text="Локальный мультиплеер: Wi-Fi и Bluetooth"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
-
-            <!-- Wi-Fi Card -->
+            <!-- Top Profile & Sound Bar -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                android:background="@drawable/bg_card"
-                android:orientation="vertical"
-                android:padding="16dp">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/btnProfileBadge"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="14dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="8dp"
+                        android:src="@drawable/ic_anchor" />
+
+                    <TextView
+                        android:id="@+id/tvCaptainName"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Капитан"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="✎"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="16sp" />
+                </LinearLayout>
 
                 <TextView
+                    android:id="@+id/btnMenuSound"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="🔊"
+                    android:textSize="18sp" />
+            </LinearLayout>
+
+            <!-- Hero Emblem & Animated Title -->
+            <LinearLayout
+                android:id="@+id/menuHeroBlock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="18dp"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvHeroTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Wi-Fi (одна локальная сеть)"
+                    android:letterSpacing="0.1"
+                    android:shadowColor="#AA38BDF8"
+                    android:shadowDx="0"
+                    android:shadowDy="0"
+                    android:shadowRadius="16"
+                    android:text="⚓ МОРСКОЙ БОЙ"
                     android:textColor="@color/text_primary"
-                    android:textSize="18sp"
+                    android:textSize="28sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:layout_marginBottom="12dp"
-                    android:text="Автопоиск игр в сети или прямое подключение по IP"
+                    android:letterSpacing="0.06"
+                    android:text="ФЛОТ • РАДАР • WI-FI &amp; BLUETOOTH"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Wi-Fi Card -->
+            <LinearLayout
+                android:id="@+id/cardWifi"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_card_wifi"
+                android:orientation="vertical"
+                android:padding="15dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="📡  Wi-Fi Сражение (одна сеть)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginBottom="11dp"
+                    android:text="Автопоиск кораблей в локальной сети или вход по IP"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -75,7 +157,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:text="Создать игру" />
+                        android:text="Создать"
+                        app:cornerRadius="12dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnWifiJoin"
@@ -83,35 +166,37 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Подключиться" />
+                        android:text="Подключиться"
+                        app:cornerRadius="12dp" />
                 </LinearLayout>
             </LinearLayout>
 
             <!-- Bluetooth Card -->
             <LinearLayout
+                android:id="@+id/cardBt"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                android:background="@drawable/bg_card"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_card_bt"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="15dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Bluetooth (без роутера)"
+                    android:text="🔵  Bluetooth Дуэль (без роутера)"
                     android:textColor="@color/text_primary"
-                    android:textSize="18sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:layout_marginBottom="12dp"
-                    android:text="Прямое соединение двух смартфонов рядом"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginBottom="11dp"
+                    android:text="Прямой радиоканал между двумя смартфонами рядом"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -124,7 +209,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:text="Создать игру" />
+                        android:text="Создать"
+                        app:backgroundTint="@color/accent_indigo"
+                        app:cornerRadius="12dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnBtJoin"
@@ -132,41 +219,96 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Найти игрока" />
+                        android:text="Найти игрока"
+                        app:cornerRadius="12dp" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Offline Bot Card -->
+            <!-- Bot Battle Card -->
             <LinearLayout
+                android:id="@+id/cardBot"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_card"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_card_bot"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="15dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Тренировка с ботом"
+                    android:text="🤖  Тренировка с Адмиралом-Ботом"
                     android:textColor="@color/text_primary"
-                    android:textSize="18sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:layout_marginBottom="12dp"
-                    android:text="Классическая партия офлайн на одном телефоне"
+                    android:layout_marginTop="3dp"
+                    android:layout_marginBottom="11dp"
+                    android:text="Офлайн-партия с умным ИИ и зачётом в турнирную таблицу"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPlayBot"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Играть против бота" />
+                    android:text="В бой против бота"
+                    app:backgroundTint="@color/accent_teal"
+                    app:cornerRadius="12dp" />
+            </LinearLayout>
+
+            <!-- Tournament Leaderboard Card -->
+            <LinearLayout
+                android:id="@+id/cardLeaderboard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_card_gold"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="15dp">
+
+                <ImageView
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="12dp"
+                    android:src="@drawable/ic_trophy" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Турнирная таблица"
+                        android:textColor="@color/accent_gold"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvMenuRankSummary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Рейтинг капитанов и история сражений"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="→"
+                    android:textColor="@color/accent_gold"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
@@ -216,7 +358,6 @@
             android:textColor="@color/accent_cyan"
             android:textSize="15sp" />
 
-        <!-- Manual IP block (only visible for Wi-Fi client) -->
         <LinearLayout
             android:id="@+id/layoutManualIp"
             android:layout_width="match_parent"
@@ -261,7 +402,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Action button for BT discoverable or rescan -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnLobbyAction"
             style="@style/Widget.Material3.Button.TonalButton"
@@ -287,8 +427,10 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_card"
             android:divider="@color/divider"
             android:dividerHeight="1dp"
+            android:padding="6dp"
             android:visibility="gone" />
     </LinearLayout>
 
@@ -305,16 +447,19 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp">
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Расстановка флота"
+                android:text="⚓ Расстановка флота"
                 android:textColor="@color/text_primary"
-                android:textSize="20sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <com.google.android.material.button.MaterialButton
@@ -329,10 +474,13 @@
             android:id="@+id/tvPlacementHint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="6dp"
+            android:gravity="center"
             android:text="Поставьте 4-палубный корабль (горизонтально)"
             android:textColor="@color/accent_cyan"
-            android:textSize="14sp" />
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
         <ru.seabattle.lan.ui.BoardView
             android:id="@+id/placementBoardView"
@@ -353,7 +501,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:text="Повернуть" />
+                android:text="Повернуть"
+                app:cornerRadius="12dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRandomFleet"
@@ -362,7 +511,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:text="Случайно" />
+                android:text="Случайно"
+                app:cornerRadius="12dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnClearFleet"
@@ -370,7 +520,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Очистить" />
+                android:text="Очистить"
+                app:cornerRadius="12dp" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
@@ -379,7 +530,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:enabled="false"
-            android:text="Готов к бою!" />
+            android:text="🚢 Готов к бою!"
+            app:cornerRadius="12dp" />
     </LinearLayout>
 
     <!-- SCREEN 4: BATTLE -->
@@ -411,9 +563,9 @@
                     android:id="@+id/tvTurnBanner"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ВАШ ХОД"
+                    android:text="ВАШ ХОД — ОГОНЬ!"
                     android:textColor="@color/accent_green"
-                    android:textSize="17sp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -425,6 +577,18 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/btnBattleSound"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="🔊"
+                android:textSize="15sp" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBattleExit"
                 style="@style/Widget.Material3.Button.TextButton"
@@ -434,25 +598,28 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/tvCombatLog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
-            android:text="Поле соперника (нажмите для выстрела)"
+            android:text="Нажмите на клетку радара соперника для залпа"
             android:textColor="@color/accent_cyan"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
         <ru.seabattle.lan.ui.BoardView
             android:id="@+id/enemyBoardView"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="2dp"
-            android:layout_weight="1.35" />
+            android:layout_weight="1.38" />
 
         <TextView
+            android:id="@+id/tvMyFleetHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
             android:text="Ваш флот"
             android:textColor="@color/text_secondary"
@@ -463,7 +630,97 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="2dp"
-            android:layout_weight="0.95" />
+            android:layout_weight="0.92" />
+    </LinearLayout>
+
+    <!-- SCREEN 5: TOURNAMENT LEADERBOARD -->
+    <LinearLayout
+        android:id="@+id/screenLeaderboard"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnLeaderboardBack"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="← Меню" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="🏆 Турнир"
+                android:textColor="@color/accent_gold"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnResetLeaderboard"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Сброс"
+                android:textColor="@color/accent_red" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="10dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTabRanking"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="Рейтинг"
+                app:cornerRadius="12dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTabHistory"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="История боёв"
+                app:cornerRadius="12dp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvLeaderboardSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:gravity="center"
+            android:text="Победа: +100 • Корабль: +10 • Точность &gt;40%: +25"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:id="@+id/leaderboardListContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
     </LinearLayout>
 
 </FrameLayout>

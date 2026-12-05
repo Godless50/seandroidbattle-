@@ -83,13 +83,13 @@ class BluetoothHelper {
                 listener.onConnected(transport, isHost = false)
                 transport.startReading()
                 transport.send(NetMessage.Hello(deviceName))
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 try {
                     connectingSocket?.close()
                 } catch (_: Exception) {
                 }
                 connectingSocket = null
-                listener.onError("Не удалось подключиться по Bluetooth. Убедитесь, что на втором телефоне нажато «Создать игру».")
+                listener.onError("Не удалось подключиться по Bluetooth. Убедитесь, что на втором телефоне нажато «Создать».")
             }
         }.apply {
             isDaemon = true

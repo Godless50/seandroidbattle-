@@ -62,7 +62,7 @@ object Protocol {
         return try {
             val obj = JSONObject(raw)
             when (obj.optString("type")) {
-                "HELLO" -> NetMessage.Hello(obj.optString("name", "Игрок"))
+                "HELLO" -> NetMessage.Hello(obj.optString("name", "Соперник"))
                 "READY" -> NetMessage.Ready
                 "SHOT" -> NetMessage.Shot(obj.getInt("x"), obj.getInt("y"))
                 "RESULT" -> {
