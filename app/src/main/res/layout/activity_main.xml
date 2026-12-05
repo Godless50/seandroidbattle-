@@ -565,7 +565,9 @@
                     android:layout_height="wrap_content"
                     android:text="ВАШ ХОД — ОГОНЬ!"
                     android:textColor="@color/accent_green"
-                    android:textSize="16sp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -574,6 +576,8 @@
                     android:layout_height="wrap_content"
                     android:text="Ваши: 10  |  Враг: 10"
                     android:textColor="@color/text_secondary"
+                    android:maxLines="1"
+                    android:ellipsize="end"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -605,6 +609,8 @@
             android:gravity="center"
             android:text="Нажмите на клетку радара соперника для залпа"
             android:textColor="@color/accent_cyan"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -623,6 +629,8 @@
             android:gravity="center"
             android:text="Ваш флот"
             android:textColor="@color/text_secondary"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:textSize="12sp" />
 
         <ru.seabattle.lan.ui.BoardView
