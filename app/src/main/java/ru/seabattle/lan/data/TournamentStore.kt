@@ -195,7 +195,7 @@ class TournamentStore(context: Context) {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                val name = o.optString("name", "").ifEmpty { continue }
+                val name = o.optString("name", ""); if (name.isEmpty()) continue
                 result[name] = CaptainStats(
                     name = name,
                     wins = o.optInt("wins", 0),
