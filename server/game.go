@@ -23,6 +23,12 @@ type Point struct {
 	Y int
 }
 
+type CellSnapshot struct {
+	X     int    `json:"x"`
+	Y     int    `json:"y"`
+	State string `json:"state"`
+}
+
 type ServerShip struct {
 	Cells []Point
 	Hits  map[Point]bool
@@ -81,7 +87,6 @@ func ValidateAndBuildBoard(rawShips [][][2]int) (*ServerBoard, error) {
 			}
 		}
 
-		// Must be straight contiguous horizontal or vertical segment
 		if minX != maxX && minY != maxY {
 			return nil, errors.New("корабль должен быть прямой линией")
 		}
@@ -92,7 +97,6 @@ func ValidateAndBuildBoard(rawShips [][][2]int) (*ServerBoard, error) {
 			return nil, errors.New("палубы корабля должны быть непрерывны")
 		}
 
-		// Must not touch any already placed ship (including diagonals)
 		for _, p := range pts {
 			for dy := -1; dy <= 1; dy++ {
 				for dx := -1; dx <= 1; dx++ {
@@ -187,6 +191,42 @@ func (b *ServerBoard) SunkCount() int {
 		}
 	}
 	return c
+}
+
+func (b *ServerBoard) ExportOwnShips() [][][2]int {
+	if b == nil {
+		return nil
+	}
+	out := make([][][2]int, 0, len(b.Ships))
+	for _, s := range b.Ships {
+		coords := make([][2]int, 0, len(s.Cells))
+		for _, p := range s.Cells {
+			coords = append(coords, [2]int{p.X, p.Y})
+		}
+		out = append(out, coords)
+	}
+	return out
+}
+
+// ExportRevealedCells returns ONLY MISS/HIT/SUNK cells (never leaks unhit ship positions).
+func (b *ServerBoard) ExportRevealedCells() []CellSnapshot {
+	if b == nil {
+		return nil
+	}
+	out := make([]CellSnapshot, 0, 32)
+	for y := 0; y < BoardSize; y++ {
+		for x := 0; x < BoardSize; x++ {
+			switch b.Grid[y][x] {
+			case CellMiss:
+				out = append(out, CellSnapshot{X: x, Y: y, State: "MISS"})
+			case CellHit:
+				out = append(out, CellSnapshot{X: x, Y: y, State: "HIT"})
+			case CellSunk:
+				out = append(out, CellSnapshot{X: x, Y: y, State: "SUNK"})
+			}
+		}
+	}
+	return out
 }
 
 func (b *ServerBoard) PickRandomValidTarget() (int, int, bool) {

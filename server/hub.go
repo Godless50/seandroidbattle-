@@ -18,21 +18,26 @@ import (
 const (
 	TurnDurationSeconds      = 45
 	DisconnectGraceSeconds   = 60
+	HelloTimeoutSeconds      = 6
 	MaxConsecutiveTimeouts   = 3
 	MaxRoomFailedAuthAttempt = 8
+	RoomIdleTTL              = 30 * time.Minute
+	FinishedMatchTTL         = 15 * time.Minute
+	PlacementStallTTL        = 10 * time.Minute
 )
 
 type Client struct {
-	conn      *websocket.Conn
-	send      chan []byte
-	hub       *Hub
-	token     string
-	name      string
-	ip        string
-	authed    bool
-	roomCode  string
-	matchID   string
-	closeOnce sync.Once
+	conn         *websocket.Conn
+	send         chan []byte
+	hub          *Hub
+	token        string
+	name         string
+	ip           string
+	authed       bool
+	roomCode     string
+	matchID      string
+	lastEmoteAt  time.Time
+	closeOnce    sync.Once
 }
 
 func (c *Client) SendJSON(v any) {
@@ -76,43 +81,98 @@ type MatchPlayer struct {
 }
 
 type Match struct {
-	ID          string
-	Players     [2]*MatchPlayer
-	TurnIdx     int
-	Phase       string // "PLACEMENT", "BATTLE", "OVER"
-	TurnTimer   *time.Timer
-	TurnSeq     int
-	CreatedAt   time.Time
+	ID           string
+	Players      [2]*MatchPlayer
+	TurnIdx      int
+	Phase        string // "PLACEMENT", "BATTLE", "OVER"
+	TurnTimer    *time.Timer
+	TurnDeadline time.Time
+	TurnSeq      int
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type Hub struct {
-	mu       sync.Mutex
-	appKey   string
-	store    *LeaderboardStore
-	clients  map[*Client]bool
-	byToken  map[string]*Client
-	queue    []*Client
-	rooms    map[string]*PrivateRoom
-	matches  map[string]*Match
-	ipCounts map[string]int
+	mu                 sync.Mutex
+	appKey             string
+	store              *LeaderboardStore
+	clients            map[*Client]bool
+	byToken            map[string]*Client
+	activeMatchByToken map[string]string
+	queue              []*Client
+	rooms              map[string]*PrivateRoom
+	matches            map[string]*Match
+	ipCounts           map[string]int
+	stopGC             chan struct{}
 }
 
 func NewHub(appKey string, store *LeaderboardStore) *Hub {
-	return &Hub{
-		appKey:   appKey,
-		store:    store,
-		clients:  make(map[*Client]bool),
-		byToken:  make(map[string]*Client),
-		rooms:    make(map[string]*PrivateRoom),
-		matches:  make(map[string]*Match),
-		ipCounts: make(map[string]int),
+	h := &Hub{
+		appKey:             appKey,
+		store:              store,
+		clients:            make(map[*Client]bool),
+		byToken:            make(map[string]*Client),
+		activeMatchByToken: make(map[string]string),
+		rooms:              make(map[string]*PrivateRoom),
+		matches:            make(map[string]*Match),
+		ipCounts:           make(map[string]int),
+		stopGC:             make(chan struct{}),
+	}
+	go h.gcLoop()
+	return h
+}
+
+func (h *Hub) Stop() {
+	close(h.stopGC)
+	h.mu.Lock()
+	for c := range h.clients {
+		c.Close()
+	}
+	h.mu.Unlock()
+}
+
+func (h *Hub) gcLoop() {
+	ticker := time.NewTicker(2 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			h.cleanupStale()
+		case <-h.stopGC:
+			return
+		}
+	}
+}
+
+func (h *Hub) cleanupStale() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+
+	for code, r := range h.rooms {
+		if now.Sub(r.CreatedAt) > RoomIdleTTL {
+			if r.Host != nil {
+				r.Host.roomCode = ""
+				r.Host.SendJSON(map[string]any{"type": "ERROR", "message": "Срок ожидания комнаты истёк"})
+			}
+			delete(h.rooms, code)
+		}
+	}
+
+	for id, m := range h.matches {
+		staleOver := m.Phase == "OVER" && now.Sub(m.UpdatedAt) > FinishedMatchTTL
+		stalePlace := m.Phase == "PLACEMENT" && now.Sub(m.UpdatedAt) > PlacementStallTTL
+		if staleOver || stalePlace {
+			h.destroyMatchLocked(m)
+			delete(h.matches, id)
+		}
 	}
 }
 
 func (h *Hub) CanAcceptIP(ip string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.ipCounts[ip] < 12
+	return h.ipCounts[ip] < 10
 }
 
 func (h *Hub) Register(c *Client) {
@@ -120,6 +180,17 @@ func (h *Hub) Register(c *Client) {
 	h.clients[c] = true
 	h.ipCounts[c.ip]++
 	h.mu.Unlock()
+
+	// Enforce HELLO handshake within HelloTimeoutSeconds
+	time.AfterFunc(time.Duration(HelloTimeoutSeconds)*time.Second, func() {
+		h.mu.Lock()
+		stillHere := h.clients[c]
+		authed := c.authed
+		h.mu.Unlock()
+		if stillHere && !authed {
+			c.Close()
+		}
+	})
 }
 
 func (h *Hub) Unregister(c *Client) {
@@ -158,6 +229,7 @@ type IncomingMsg struct {
 	Ships    [][][2]int `json:"ships"`
 	X        int        `json:"x"`
 	Y        int        `json:"y"`
+	EmoteID  int        `json:"emoteId"`
 }
 
 func (h *Hub) HandleMessage(c *Client, raw []byte) {
@@ -172,7 +244,7 @@ func (h *Hub) HandleMessage(c *Client, raw []byte) {
 
 	if msg.Type == "HELLO" {
 		if h.appKey != "" && subtle.ConstantTimeCompare([]byte(msg.AppKey), []byte(h.appKey)) != 1 {
-			c.SendJSON(map[string]any{"type": "ERROR", "message": "Устаревшая версия клиента"})
+			c.SendJSON(map[string]any{"type": "ERROR", "message": "Обновите приложение до последней версии"})
 			c.Close()
 			return
 		}
@@ -185,7 +257,6 @@ func (h *Hub) HandleMessage(c *Client, raw []byte) {
 		c.name = name
 		c.authed = true
 
-		// Close stale connection for same token if any
 		if prev, exists := h.byToken[tok]; exists && prev != c {
 			prev.SendJSON(map[string]any{"type": "ERROR", "message": "Открыто новое подключение с этим профилем"})
 			prev.Close()
@@ -197,6 +268,16 @@ func (h *Hub) HandleMessage(c *Client, raw []byte) {
 			"online":  len(h.clients),
 			"inQueue": len(h.queue),
 		})
+
+		// Check if this player has an active match within the 60s reconnect window
+		if mid, hasMatch := h.activeMatchByToken[tok]; hasMatch {
+			if m, ok := h.matches[mid]; ok && (m.Phase == "PLACEMENT" || m.Phase == "BATTLE") {
+				h.reattachPlayerLocked(m, c)
+			} else {
+				delete(h.activeMatchByToken, tok)
+			}
+		}
+
 		h.broadcastStatsLocked()
 		return
 	}
@@ -304,6 +385,7 @@ func (h *Hub) HandleMessage(c *Client, raw []byte) {
 		}
 		m.Players[pIdx].Board = board
 		m.Players[pIdx].Ready = true
+		m.UpdatedAt = time.Now()
 
 		other := m.Players[1-pIdx]
 		if other.Client != nil {
@@ -313,6 +395,7 @@ func (h *Hub) HandleMessage(c *Client, raw []byte) {
 		if m.Players[0].Ready && m.Players[1].Ready {
 			m.Phase = "BATTLE"
 			m.TurnIdx = mathrand.Intn(2)
+			m.UpdatedAt = time.Now()
 			for idx, p := range m.Players {
 				if p.Client != nil {
 					p.Client.SendJSON(map[string]any{
@@ -338,6 +421,31 @@ func (h *Hub) HandleMessage(c *Client, raw []byte) {
 		m.Players[pIdx].ConsecutiveTimeouts = 0
 		h.processShotLocked(m, pIdx, msg.X, msg.Y, false)
 
+	case "EMOTE":
+		m, ok := h.matches[c.matchID]
+		if !ok || m.Phase != "BATTLE" {
+			return
+		}
+		if msg.EmoteID < 1 || msg.EmoteID > 5 {
+			return
+		}
+		if time.Since(c.lastEmoteAt) < 2*time.Second {
+			return
+		}
+		c.lastEmoteAt = time.Now()
+		pIdx := h.playerIndexLocked(m, c)
+		if pIdx < 0 {
+			return
+		}
+		other := m.Players[1-pIdx]
+		if other.Client != nil {
+			other.Client.SendJSON(map[string]any{
+				"type":       "OPPONENT_EMOTE",
+				"emoteId":    msg.EmoteID,
+				"senderName": m.Players[pIdx].Name,
+			})
+		}
+
 	case "REMATCH":
 		m, ok := h.matches[c.matchID]
 		if !ok || m.Phase != "OVER" {
@@ -351,6 +459,7 @@ func (h *Hub) HandleMessage(c *Client, raw []byte) {
 		other := m.Players[1-pIdx]
 		if m.Players[0].RematchRequested && m.Players[1].RematchRequested {
 			m.Phase = "PLACEMENT"
+			m.UpdatedAt = time.Now()
 			for idx, p := range m.Players {
 				p.Board = nil
 				p.Ready = false
@@ -358,6 +467,7 @@ func (h *Hub) HandleMessage(c *Client, raw []byte) {
 				p.ShotsFired = 0
 				p.ShotsHit = 0
 				p.ConsecutiveTimeouts = 0
+				h.activeMatchByToken[p.Token] = m.ID
 				if p.Client != nil {
 					p.Client.SendJSON(map[string]any{
 						"type":         "REMATCH_START",
@@ -381,9 +491,68 @@ func (h *Hub) HandleMessage(c *Client, raw []byte) {
 	}
 }
 
+func (h *Hub) reattachPlayerLocked(m *Match, c *Client) {
+	pIdx := -1
+	for i, p := range m.Players {
+		if p.Token == c.token {
+			pIdx = i
+			break
+		}
+	}
+	if pIdx < 0 {
+		return
+	}
+	me := m.Players[pIdx]
+	other := m.Players[1-pIdx]
+
+	if me.DisconnectTimer != nil {
+		me.DisconnectTimer.Stop()
+		me.DisconnectTimer = nil
+	}
+	me.Client = c
+	me.Name = c.name
+	c.matchID = m.ID
+
+	remainSec := 0
+	if m.Phase == "BATTLE" && !m.TurnDeadline.IsZero() {
+		rem := int(time.Until(m.TurnDeadline).Seconds())
+		if rem > 0 {
+			remainSec = rem
+		}
+	}
+
+	enemySunk := 0
+	if other.Board != nil {
+		enemySunk = other.Board.SunkCount()
+	}
+
+	c.SendJSON(map[string]any{
+		"type":           "STATE_SYNC",
+		"roomId":         m.ID,
+		"phase":          m.Phase,
+		"opponentName":   other.Name,
+		"myReady":        me.Ready,
+		"opponentReady":  other.Ready,
+		"yourTurn":       pIdx == m.TurnIdx,
+		"turnSeconds":    remainSec,
+		"myShips":        me.Board.ExportOwnShips(),
+		"myCells":        me.Board.ExportRevealedCells(),
+		"enemyCells":     other.Board.ExportRevealedCells(),
+		"enemySunkCount": enemySunk,
+	})
+
+	if other.Client != nil {
+		other.Client.SendJSON(map[string]any{
+			"type":        "OPPONENT_STATUS",
+			"connected":   true,
+			"waitSeconds": 0,
+		})
+	}
+	log.Printf("[MATCH %s] %s reconnected cleanly", m.ID, me.Name)
+}
+
 func (h *Hub) tryPairQueueLocked() {
 	for len(h.queue) >= 2 {
-		// Pick two random distinct waiting clients
 		i1 := mathrand.Intn(len(h.queue))
 		c1 := h.queue[i1]
 		h.queue = append(h.queue[:i1], h.queue[i1+1:]...)
@@ -403,6 +572,7 @@ func (h *Hub) tryPairQueueLocked() {
 func (h *Hub) createMatchLocked(c1, c2 *Client) {
 	id := randomHex(8)
 	first := mathrand.Intn(2)
+	now := time.Now()
 	m := &Match{
 		ID: id,
 		Players: [2]*MatchPlayer{
@@ -411,11 +581,14 @@ func (h *Hub) createMatchLocked(c1, c2 *Client) {
 		},
 		TurnIdx:   first,
 		Phase:     "PLACEMENT",
-		CreatedAt: time.Now(),
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 	h.matches[id] = m
 	c1.matchID = id
 	c2.matchID = id
+	h.activeMatchByToken[c1.token] = id
+	h.activeMatchByToken[c2.token] = id
 
 	log.Printf("[MATCH %s] %s vs %s", id, c1.name, c2.name)
 	c1.SendJSON(map[string]any{
@@ -448,6 +621,7 @@ func (h *Hub) processShotLocked(m *Match, shooterIdx, x, y int, isAuto bool) {
 		return
 	}
 
+	m.UpdatedAt = time.Now()
 	shooter.ShotsFired++
 	if outcome == "HIT" || outcome == "SUNK" {
 		shooter.ShotsHit++
@@ -486,6 +660,7 @@ func (h *Hub) resetTurnTimerLocked(m *Match) {
 		m.TurnTimer.Stop()
 	}
 	m.TurnSeq++
+	m.TurnDeadline = time.Now().Add(time.Duration(TurnDurationSeconds) * time.Second)
 	seq := m.TurnSeq
 	matchID := m.ID
 	m.TurnTimer = time.AfterFunc(time.Duration(TurnDurationSeconds)*time.Second, func() {
@@ -499,7 +674,7 @@ func (h *Hub) resetTurnTimerLocked(m *Match) {
 		shooter := cur.Players[shooterIdx]
 		shooter.ConsecutiveTimeouts++
 		if shooter.ConsecutiveTimeouts >= MaxConsecutiveTimeouts {
-			h.finishMatchLocked(cur, 1-shooterIdx, "Техническая победа: соперник не ходил 3 хода подряд")
+			h.finishMatchLocked(cur, 1-shooterIdx, "Техническая победа: соперник пропустил 3 хода подряд")
 			return
 		}
 		defender := cur.Players[1-shooterIdx]
@@ -516,9 +691,33 @@ func (h *Hub) finishMatchLocked(m *Match, winnerIdx int, reason string) {
 		return
 	}
 	m.Phase = "OVER"
+	m.UpdatedAt = time.Now()
 	if m.TurnTimer != nil {
 		m.TurnTimer.Stop()
 		m.TurnTimer = nil
+	}
+	for _, p := range m.Players {
+		if p.DisconnectTimer != nil {
+			p.DisconnectTimer.Stop()
+			p.DisconnectTimer = nil
+		}
+		if h.activeMatchByToken[p.Token] == m.ID {
+			delete(h.activeMatchByToken, p.Token)
+		}
+	}
+
+	// Anti-farm scoring rules
+	totalShots := m.Players[0].ShotsFired + m.Players[1].ShotsFired
+	scored := totalShots >= MinTotalShotsForScoring
+	if scored {
+		scored = h.store.CheckAndMarkPairScored(m.Players[0].Token, m.Players[1].Token)
+	}
+
+	displayReason := reason
+	if !scored && totalShots < MinTotalShotsForScoring {
+		displayReason = reason + " (короткий бой — без турнирных очков)"
+	} else if !scored {
+		displayReason = reason + " (дневной лимит рейтинговых боёв с этим соперником)"
 	}
 
 	for idx, p := range m.Players {
@@ -532,7 +731,7 @@ func (h *Hub) finishMatchLocked(m *Match, winnerIdx int, reason string) {
 		if p.Board != nil {
 			mySunk = p.Board.SunkCount()
 		}
-		pts := h.store.RecordResult(p.Token, p.Name, won, enemySunk, p.ShotsFired, p.ShotsHit)
+		pts := h.store.RecordResult(p.Token, p.Name, won, enemySunk, p.ShotsFired, p.ShotsHit, scored)
 		acc := 0
 		if p.ShotsFired > 0 {
 			acc = (p.ShotsHit * 100) / p.ShotsFired
@@ -541,7 +740,7 @@ func (h *Hub) finishMatchLocked(m *Match, winnerIdx int, reason string) {
 			p.Client.SendJSON(map[string]any{
 				"type":         "GAME_OVER",
 				"won":          won,
-				"reason":       reason,
+				"reason":       displayReason,
 				"earnedPoints": pts,
 				"mySunk":       mySunk,
 				"enemySunk":    enemySunk,
@@ -561,15 +760,72 @@ func (h *Hub) forfeitMatchLocked(m *Match, leaver *Client, reason string) {
 	if m.Phase != "OVER" {
 		h.finishMatchLocked(m, 1-pIdx, reason)
 	}
-	other := m.Players[1-pIdx]
-	if other.Client != nil {
-		other.Client.matchID = ""
-	}
+	h.destroyMatchLocked(m)
 	delete(h.matches, m.ID)
 }
 
 func (h *Hub) handlePlayerDisconnectLocked(m *Match, c *Client) {
-	h.forfeitMatchLocked(m, c, "У соперника разорвалась связь")
+	pIdx := h.playerIndexLocked(m, c)
+	if pIdx < 0 {
+		return
+	}
+	c.matchID = ""
+	me := m.Players[pIdx]
+	me.Client = nil
+
+	if m.Phase == "OVER" {
+		h.destroyMatchLocked(m)
+		delete(h.matches, m.ID)
+		return
+	}
+
+	// If both players disconnected, end gracefully after grace period too
+	other := m.Players[1-pIdx]
+	if other.Client != nil {
+		other.Client.SendJSON(map[string]any{
+			"type":        "OPPONENT_STATUS",
+			"connected":   false,
+			"waitSeconds": DisconnectGraceSeconds,
+		})
+	}
+
+	matchID := m.ID
+	token := me.Token
+	if me.DisconnectTimer != nil {
+		me.DisconnectTimer.Stop()
+	}
+	me.DisconnectTimer = time.AfterFunc(time.Duration(DisconnectGraceSeconds)*time.Second, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		cur, ok := h.matches[matchID]
+		if !ok || cur.Phase == "OVER" {
+			return
+		}
+		if cur.Players[pIdx].Token == token && cur.Players[pIdx].Client == nil {
+			h.finishMatchLocked(cur, 1-pIdx, "Соперник не вернулся в бой за 60 секунд")
+			h.destroyMatchLocked(cur)
+			delete(h.matches, matchID)
+		}
+	})
+}
+
+func (h *Hub) destroyMatchLocked(m *Match) {
+	if m.TurnTimer != nil {
+		m.TurnTimer.Stop()
+		m.TurnTimer = nil
+	}
+	for _, p := range m.Players {
+		if p.DisconnectTimer != nil {
+			p.DisconnectTimer.Stop()
+			p.DisconnectTimer = nil
+		}
+		if h.activeMatchByToken[p.Token] == m.ID {
+			delete(h.activeMatchByToken, p.Token)
+		}
+		if p.Client != nil && p.Client.matchID == m.ID {
+			p.Client.matchID = ""
+		}
+	}
 }
 
 func (h *Hub) playerIndexLocked(m *Match, c *Client) int {

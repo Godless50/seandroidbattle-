@@ -46,8 +46,10 @@ import ru.seabattle.lan.network.BluetoothHelper
 import ru.seabattle.lan.network.DiscoveredHost
 import ru.seabattle.lan.network.GameTransport
 import ru.seabattle.lan.network.NetMessage
+import ru.seabattle.lan.network.EndpointVault
 import ru.seabattle.lan.network.OnlineClient
 import ru.seabattle.lan.network.OnlineListener
+import ru.seabattle.lan.network.OnlineSyncState
 import ru.seabattle.lan.network.TransportListener
 import ru.seabattle.lan.network.WifiManagerHelper
 import ru.seabattle.lan.ui.BoardView
@@ -115,6 +117,8 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
     private lateinit var tvMyFleetHeader: TextView
     private lateinit var enemyBoardView: BoardView
     private lateinit var myBoardView: BoardView
+    private lateinit var layoutOnlineEmotes: View
+    private lateinit var tvLeaderboardSubtitle: TextView
 
     // Leaderboard views
     private lateinit var btnTabOnlineRank: MaterialButton
@@ -143,6 +147,7 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
     private var onlineTurnSecondsLeft = 0
     private var onlinePlayersCount = 0
     private var onlineQueueCount = 0
+    private var lastEmoteSentMs = 0L
 
     private val myBoard = Board()
     private val enemyBoard = Board()
@@ -245,7 +250,7 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
 
         val root = findViewById<View>(R.id.rootContainer)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
@@ -307,6 +312,8 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
         tvMyFleetHeader = findViewById(R.id.tvMyFleetHeader)
         enemyBoardView = findViewById(R.id.enemyBoardView)
         myBoardView = findViewById(R.id.myBoardView)
+        layoutOnlineEmotes = findViewById(R.id.layoutOnlineEmotes)
+        tvLeaderboardSubtitle = findViewById(R.id.tvLeaderboardSubtitle)
 
         btnTabOnlineRank = findViewById(R.id.btnTabOnlineRank)
         btnTabRanking = findViewById(R.id.btnTabRanking)
@@ -446,10 +453,19 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
         }
         btnCopyRoomInvite.setOnClickListener {
             soundManager.playClick()
-            val text = "Морской бой — заходи в комнату!\nКод: $createdRoomCode\nПароль: $createdRoomPass"
+            val link = EndpointVault.sharePageUrl()
+            val text = "⚓ Погнали в Морской бой!\nКомната: $createdRoomCode\nПароль: $createdRoomPass\nСкачать игру: $link"
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("SeaBattle Invite", text))
-            toast("Приглашение скопировано в буфер обмена")
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            try {
+                startActivity(Intent.createChooser(shareIntent, "Пригласить друга в Морской бой"))
+            } catch (_: Exception) {
+                toast("Приглашение скопировано в буфер обмена")
+            }
         }
         findViewById<MaterialButton>(R.id.btnCancelOnlineWait).setOnClickListener {
             soundManager.playClick()
@@ -627,6 +643,26 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
         enemyBoardView.onCellClick = { x, y ->
             handlePlayerShot(x, y)
         }
+
+        val emoteButtons = listOf(
+            Pair(R.id.btnEmote1, 1),
+            Pair(R.id.btnEmote2, 2),
+            Pair(R.id.btnEmote3, 3),
+            Pair(R.id.btnEmote4, 4),
+            Pair(R.id.btnEmote5, 5)
+        )
+        for ((btnId, emoteId) in emoteButtons) {
+            findViewById<View>(btnId).setOnClickListener { v ->
+                if (gameMode != GameMode.ONLINE || gameOver) return@setOnClickListener
+                val now = System.currentTimeMillis()
+                if (now - lastEmoteSentMs < 2000L) return@setOnClickListener
+                lastEmoteSentMs = now
+                pulseView(v)
+                soundManager.playClick()
+                onlineClient.sendEmote(emoteId)
+                tvCombatLog.text = "Вы: ${emoteText(emoteId)}"
+            }
+        }
     }
 
     // --- Online Hub ---
@@ -723,6 +759,61 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
             toast("Соперник найден: $remoteName!")
             startPlacementPhase()
         }
+    }
+
+    override fun onStateSync(state: OnlineSyncState) {
+        runOnUiThread {
+            gameMode = GameMode.ONLINE
+            remoteName = state.opponentName.ifBlank { "Соперник" }
+            myReady = state.myReady
+            opponentReady = state.opponentReady
+            myTurn = state.yourTurn
+            onlineTurnSecondsLeft = state.turnSeconds
+            waitingShotResult = false
+            gameOver = false
+
+            myBoard.restoreFromSync(state.myShips, state.myCells, 0)
+            enemyBoard.restoreFromSync(emptyList(), state.enemyCells, state.enemySunkCount)
+
+            soundManager.playRadar()
+            toast("Возврат в активный бой с $remoteName!")
+
+            if (state.phase == "BATTLE") {
+                tvMyFleetHeader.text = "Флот капитана ${currentPlayerName()}"
+                tvCombatLog.text = "Соединение восстановлено — продолжаем бой!"
+                layoutOnlineEmotes.visibility = View.VISIBLE
+                showScreen(Screen.BATTLE)
+                updateBattleUi()
+                mainHandler.removeCallbacks(onlineTurnTicker)
+                mainHandler.postDelayed(onlineTurnTicker, 1000L)
+            } else {
+                tvPlacementTitle.text = "⚓ Бой vs $remoteName"
+                showScreen(Screen.PLACEMENT)
+                updatePlacementUi()
+                if (myReady) {
+                    btnReadyBattle.isEnabled = false
+                    tvPlacementHint.text = "Флот уже на сервере! Ждём капитана $remoteName..."
+                }
+            }
+        }
+    }
+
+    override fun onOpponentEmote(emoteId: Int, senderName: String) {
+        runOnUiThread {
+            if (currentScreen != Screen.BATTLE) return@runOnUiThread
+            soundManager.playRadar()
+            val label = emoteText(emoteId)
+            tvCombatLog.text = "$senderName: $label"
+            pulseView(tvCombatLog)
+        }
+    }
+
+    private fun emoteText(emoteId: Int): String = when (emoteId) {
+        1 -> "🎯 Отличный выстрел!"
+        2 -> "🔥 Топлю!"
+        3 -> "😅 Упс!"
+        4 -> "👏 Хорошая игра!"
+        else -> "⚓ Полный вперёд!"
     }
 
     override fun onOpponentReady() {
@@ -856,7 +947,7 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
                 tvOnlineServerStatus.text = "🔴 $reason (нажмите ↻ для переподключения)"
                 tvOnlineServerStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_red))
             } else if (gameMode == GameMode.ONLINE && (currentScreen == Screen.PLACEMENT || currentScreen == Screen.BATTLE)) {
-                toast(reason)
+                toast("Связь прервана! Откройте «Играть онлайн» в течение 60 сек, чтобы вернуться в бой.")
                 cleanupAllConnections()
                 refreshProfileAndSoundUi()
                 showScreen(Screen.MENU)
@@ -959,19 +1050,22 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
         when (leaderboardTab) {
             LeaderboardTab.ONLINE -> {
                 leaderboardListContainer.addView(makeEmptyStateText("Загрузка глобального онлайн-рейтинга..."))
-                onlineClient.fetchGlobalLeaderboard { list, err ->
+                onlineClient.fetchGlobalLeaderboard { data, err ->
                     runOnUiThread {
                         if (currentScreen != Screen.LEADERBOARD || leaderboardTab != LeaderboardTab.ONLINE) return@runOnUiThread
                         leaderboardListContainer.removeAllViews()
-                        if (err != null || list == null) {
+                        if (err != null || data == null) {
                             leaderboardListContainer.addView(makeEmptyStateText(err ?: "Не удалось загрузить рейтинг"))
                             return@runOnUiThread
                         }
-                        if (list.isEmpty()) {
-                            leaderboardListContainer.addView(makeEmptyStateText("Онлайн-таблица пока пуста.\nСтаньте первым чемпионом!"))
+                        if (data.season.isNotBlank()) {
+                            tvLeaderboardSubtitle.text = "Сезон ${data.season} • Победа: +100 • Корабль: +10 • Точность ≥40%: +25"
+                        }
+                        if (data.players.isEmpty()) {
+                            leaderboardListContainer.addView(makeEmptyStateText("Онлайн-таблица сезона пока пуста.\nСтаньте первым чемпионом!"))
                             return@runOnUiThread
                         }
-                        renderCaptainList(list, myName)
+                        renderCaptainList(data.players, myName)
                     }
                 }
             }
@@ -1404,6 +1498,7 @@ class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
 
         tvMyFleetHeader.text = "Флот капитана ${currentPlayerName()}"
         tvCombatLog.text = if (myTurn) "Нажмите на клетку радара соперника для залпа!" else "Приготовьтесь — первый залп делает $remoteName"
+        layoutOnlineEmotes.visibility = if (gameMode == GameMode.ONLINE) View.VISIBLE else View.GONE
         showScreen(Screen.BATTLE)
         soundManager.playRadar()
         updateBattleUi()

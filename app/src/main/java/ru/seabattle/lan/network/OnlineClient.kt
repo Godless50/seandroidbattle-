@@ -8,10 +8,30 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.seabattle.lan.data.CaptainStats
+import ru.seabattle.lan.model.CellState
 import ru.seabattle.lan.model.Ship
 import ru.seabattle.lan.model.ShotOutcome
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+
+data class OnlineSyncState(
+    val roomId: String,
+    val phase: String,
+    val opponentName: String,
+    val myReady: Boolean,
+    val opponentReady: Boolean,
+    val yourTurn: Boolean,
+    val turnSeconds: Int,
+    val myShips: List<List<Pair<Int, Int>>>,
+    val myCells: List<Triple<Int, Int, CellState>>,
+    val enemyCells: List<Triple<Int, Int, CellState>>,
+    val enemySunkCount: Int
+)
+
+data class GlobalLeaderboardData(
+    val season: String,
+    val players: List<CaptainStats>
+)
 
 interface OnlineListener {
     fun onOnlineConnected(onlineCount: Int, queueCount: Int)
@@ -20,6 +40,7 @@ interface OnlineListener {
     fun onQueueLeft()
     fun onRoomCreated(code: String)
     fun onMatchFound(roomId: String, opponentName: String, yourTurn: Boolean)
+    fun onStateSync(state: OnlineSyncState)
     fun onOpponentReady()
     fun onBattleStart(yourTurn: Boolean, turnSeconds: Int)
     fun onOnlineShotEvent(
@@ -32,6 +53,7 @@ interface OnlineListener {
         turnSeconds: Int,
         isAuto: Boolean
     )
+    fun onOpponentEmote(emoteId: Int, senderName: String)
     fun onOnlineGameOver(
         won: Boolean,
         reason: String,
@@ -157,11 +179,15 @@ class OnlineClient(private val listener: OnlineListener) {
         sendJson(JSONObject().put("type", "SHOT").put("x", x).put("y", y))
     }
 
+    fun sendEmote(emoteId: Int) {
+        sendJson(JSONObject().put("type", "EMOTE").put("emoteId", emoteId))
+    }
+
     fun requestRematch() {
         sendJson(JSONObject().put("type", "REMATCH"))
     }
 
-    fun fetchGlobalLeaderboard(onResult: (List<CaptainStats>?, String?) -> Unit) {
+    fun fetchGlobalLeaderboard(onResult: (GlobalLeaderboardData?, String?) -> Unit) {
         Thread {
             try {
                 val req = Request.Builder()
@@ -174,9 +200,16 @@ class OnlineClient(private val listener: OnlineListener) {
                         onResult(null, "Сервер вернул код ${resp.code}")
                         return@Thread
                     }
-                    val body = resp.body?.string() ?: "[]"
-                    val arr = JSONArray(body)
+                    val body = resp.body?.string()?.trim() ?: "[]"
                     val list = mutableListOf<CaptainStats>()
+                    var season = ""
+                    val arr = if (body.startsWith("{")) {
+                        val root = JSONObject(body)
+                        season = root.optString("season", "")
+                        root.optJSONArray("players") ?: JSONArray()
+                    } else {
+                        JSONArray(body)
+                    }
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
                         list.add(
@@ -191,7 +224,7 @@ class OnlineClient(private val listener: OnlineListener) {
                             )
                         )
                     }
-                    onResult(list, null)
+                    onResult(GlobalLeaderboardData(season, list), null)
                 }
             } catch (_: Exception) {
                 onResult(null, "Не удалось загрузить онлайн-рейтинг")
@@ -221,6 +254,37 @@ class OnlineClient(private val listener: OnlineListener) {
         ws.send(obj.toString())
     }
 
+    private fun parseCells(arr: JSONArray?): List<Triple<Int, Int, CellState>> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<Triple<Int, Int, CellState>>()
+        for (i in 0 until arr.length()) {
+            val c = arr.getJSONObject(i)
+            val st = when (c.optString("state")) {
+                "MISS" -> CellState.MISS
+                "HIT" -> CellState.HIT
+                "SUNK" -> CellState.SUNK
+                else -> CellState.EMPTY
+            }
+            out.add(Triple(c.optInt("x", 0), c.optInt("y", 0), st))
+        }
+        return out
+    }
+
+    private fun parseShips(arr: JSONArray?): List<List<Pair<Int, Int>>> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<List<Pair<Int, Int>>>()
+        for (i in 0 until arr.length()) {
+            val sArr = arr.getJSONArray(i)
+            val cells = mutableListOf<Pair<Int, Int>>()
+            for (j in 0 until sArr.length()) {
+                val p = sArr.getJSONArray(j)
+                cells.add(Pair(p.getInt(0), p.getInt(1)))
+            }
+            out.add(cells)
+        }
+        return out
+    }
+
     private fun handleServerPayload(raw: String) {
         try {
             val obj = JSONObject(raw)
@@ -240,6 +304,21 @@ class OnlineClient(private val listener: OnlineListener) {
                     obj.optString("roomId", ""),
                     obj.optString("opponentName", "Соперник"),
                     obj.optBoolean("yourTurn", false)
+                )
+                "STATE_SYNC" -> listener.onStateSync(
+                    OnlineSyncState(
+                        roomId = obj.optString("roomId", ""),
+                        phase = obj.optString("phase", "PLACEMENT"),
+                        opponentName = obj.optString("opponentName", "Соперник"),
+                        myReady = obj.optBoolean("myReady", false),
+                        opponentReady = obj.optBoolean("opponentReady", false),
+                        yourTurn = obj.optBoolean("yourTurn", false),
+                        turnSeconds = obj.optInt("turnSeconds", 45),
+                        myShips = parseShips(obj.optJSONArray("myShips")),
+                        myCells = parseCells(obj.optJSONArray("myCells")),
+                        enemyCells = parseCells(obj.optJSONArray("enemyCells")),
+                        enemySunkCount = obj.optInt("enemySunkCount", 0)
+                    )
                 )
                 "OPPONENT_READY" -> listener.onOpponentReady()
                 "BATTLE_START" -> listener.onBattleStart(
@@ -271,6 +350,10 @@ class OnlineClient(private val listener: OnlineListener) {
                         isAuto = obj.optBoolean("isAuto", false)
                     )
                 }
+                "OPPONENT_EMOTE" -> listener.onOpponentEmote(
+                    obj.optInt("emoteId", 1),
+                    obj.optString("senderName", "Соперник")
+                )
                 "GAME_OVER" -> listener.onOnlineGameOver(
                     won = obj.optBoolean("won", false),
                     reason = obj.optString("reason", ""),

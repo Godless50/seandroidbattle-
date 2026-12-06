@@ -450,7 +450,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="📋 Скопировать код и пароль"
+                    android:text="📤 Поделиться приглашением"
                     android:visibility="gone"
                     app:cornerRadius="12dp" />
 
@@ -966,6 +966,80 @@
             android:layout_height="0dp"
             android:layout_marginTop="2dp"
             android:layout_weight="0.92" />
+
+        <LinearLayout
+            android:id="@+id/layoutOnlineEmotes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/btnEmote1"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="🎯"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/btnEmote2"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="🔥"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/btnEmote3"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="😅"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/btnEmote4"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="👏"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/btnEmote5"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="⚓"
+                android:textSize="16sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- SCREEN 6: TOURNAMENT LEADERBOARD (ONLINE + LOCAL + HISTORY) -->

@@ -47,6 +47,31 @@ class Board {
         sunkEnemyShipsCount = 0
     }
 
+    fun restoreFromSync(
+        ownShips: List<List<Pair<Int, Int>>>,
+        cells: List<Triple<Int, Int, CellState>>,
+        enemySunkCount: Int = 0
+    ) {
+        clear()
+        for (shipCells in ownShips) {
+            for ((x, y) in shipCells) {
+                if (isInBounds(x, y)) {
+                    grid[y][x] = CellState.SHIP
+                }
+            }
+            ships.add(Ship(ships.size + 1, shipCells))
+        }
+        for ((x, y, state) in cells) {
+            if (!isInBounds(x, y)) continue
+            grid[y][x] = state
+            if (state == CellState.HIT || state == CellState.SUNK) {
+                val hitShip = ships.firstOrNull { it.cells.contains(Pair(x, y)) }
+                hitShip?.hits?.add(Pair(x, y))
+            }
+        }
+        sunkEnemyShipsCount = enemySunkCount
+    }
+
     fun isInBounds(x: Int, y: Int): Boolean = x in 0 until SIZE && y in 0 until SIZE
 
     fun canPlaceShip(startX: Int, startY: Int, length: Int, horizontal: Boolean): Boolean {
@@ -173,11 +198,8 @@ class Board {
     }
 
     fun isFleetComplete(): Boolean = ships.size == STANDARD_FLEET.size
-
     fun remainingOwnShips(): Int = ships.count { !it.isSunk() }
-
     fun sunkOwnShips(): Int = ships.count { it.isSunk() }
-
     fun allOwnShipsSunk(): Boolean = ships.isNotEmpty() && ships.all { it.isSunk() }
 
     fun canShootAt(x: Int, y: Int): Boolean {
