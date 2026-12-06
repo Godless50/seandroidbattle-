@@ -6,6 +6,8 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -35,6 +37,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import ru.seabattle.lan.audio.SoundManager
+import ru.seabattle.lan.data.CaptainStats
 import ru.seabattle.lan.data.TournamentStore
 import ru.seabattle.lan.model.Board
 import ru.seabattle.lan.model.BotAI
@@ -43,19 +46,24 @@ import ru.seabattle.lan.network.BluetoothHelper
 import ru.seabattle.lan.network.DiscoveredHost
 import ru.seabattle.lan.network.GameTransport
 import ru.seabattle.lan.network.NetMessage
+import ru.seabattle.lan.network.OnlineClient
+import ru.seabattle.lan.network.OnlineListener
 import ru.seabattle.lan.network.TransportListener
 import ru.seabattle.lan.network.WifiManagerHelper
 import ru.seabattle.lan.ui.BoardView
 
-class MainActivity : AppCompatActivity(), TransportListener {
+class MainActivity : AppCompatActivity(), TransportListener, OnlineListener {
 
-    private enum class Screen { MENU, LOBBY, PLACEMENT, BATTLE, LEADERBOARD }
+    private enum class Screen { MENU, ONLINE, LOBBY, PLACEMENT, BATTLE, LEADERBOARD }
     private enum class LobbyMode { NONE, WIFI_HOST, WIFI_CLIENT, BT_HOST, BT_CLIENT }
+    private enum class GameMode { BOT, LOCAL_NET, ONLINE }
+    private enum class LeaderboardTab { ONLINE, LOCAL, HISTORY }
 
     private val colNames = arrayOf("А", "Б", "В", "Г", "Д", "Е", "Ж", "З", "И", "К")
 
     // Views
     private lateinit var screenMenu: View
+    private lateinit var screenOnline: View
     private lateinit var screenLobby: View
     private lateinit var screenPlacement: View
     private lateinit var screenBattle: View
@@ -66,11 +74,25 @@ class MainActivity : AppCompatActivity(), TransportListener {
     private lateinit var btnMenuSound: TextView
     private lateinit var btnBattleSound: TextView
     private lateinit var menuHeroBlock: View
+    private lateinit var cardOnline: View
     private lateinit var cardWifi: View
     private lateinit var cardBt: View
     private lateinit var cardBot: View
     private lateinit var cardLeaderboard: View
 
+    // Online views
+    private lateinit var tvOnlineServerStatus: TextView
+    private lateinit var layoutOnlineWaiting: LinearLayout
+    private lateinit var layoutOnlineControls: LinearLayout
+    private lateinit var tvOnlineWaitTitle: TextView
+    private lateinit var tvOnlineWaitDetail: TextView
+    private lateinit var btnCopyRoomInvite: MaterialButton
+    private lateinit var etCreateRoomCode: EditText
+    private lateinit var etCreateRoomPass: EditText
+    private lateinit var etJoinRoomCode: EditText
+    private lateinit var etJoinRoomPass: EditText
+
+    // Local lobby views
     private lateinit var tvLobbyTitle: TextView
     private lateinit var tvLobbyStatus: TextView
     private lateinit var layoutManualIp: LinearLayout
@@ -79,11 +101,14 @@ class MainActivity : AppCompatActivity(), TransportListener {
     private lateinit var tvListHeader: TextView
     private lateinit var listLobbyDevices: ListView
 
+    // Placement views
+    private lateinit var tvPlacementTitle: TextView
     private lateinit var tvPlacementHint: TextView
     private lateinit var placementBoardView: BoardView
     private lateinit var btnRotateShip: MaterialButton
     private lateinit var btnReadyBattle: MaterialButton
 
+    // Battle views
     private lateinit var tvTurnBanner: TextView
     private lateinit var tvBattleStats: TextView
     private lateinit var tvCombatLog: TextView
@@ -91,6 +116,8 @@ class MainActivity : AppCompatActivity(), TransportListener {
     private lateinit var enemyBoardView: BoardView
     private lateinit var myBoardView: BoardView
 
+    // Leaderboard views
+    private lateinit var btnTabOnlineRank: MaterialButton
     private lateinit var btnTabRanking: MaterialButton
     private lateinit var btnTabHistory: MaterialButton
     private lateinit var leaderboardListContainer: LinearLayout
@@ -98,17 +125,24 @@ class MainActivity : AppCompatActivity(), TransportListener {
     // Managers
     private lateinit var soundManager: SoundManager
     private lateinit var tournamentStore: TournamentStore
+    private lateinit var onlineClient: OnlineClient
     private val mainHandler = Handler(Looper.getMainLooper())
     private val wifiHelper = WifiManagerHelper()
     private val btHelper = BluetoothHelper()
     private var transport: GameTransport? = null
 
     // State
-    private var isBotMode = false
+    private var currentScreen = Screen.MENU
+    private var gameMode = GameMode.BOT
     private var isHost = true
     private var lobbyMode = LobbyMode.NONE
     private var remoteName = "Соперник"
-    private var showHistoryTab = false
+    private var leaderboardTab = LeaderboardTab.ONLINE
+    private var createdRoomCode = ""
+    private var createdRoomPass = ""
+    private var onlineTurnSecondsLeft = 0
+    private var onlinePlayersCount = 0
+    private var onlineQueueCount = 0
 
     private val myBoard = Board()
     private val enemyBoard = Board()
@@ -123,7 +157,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
     private var myRematchRequested = false
     private var opponentRematchRequested = false
 
-    // Match statistics for Tournament Table
+    // Match statistics
     private var myShotsFired = 0
     private var myShotsHit = 0
     private var enemyShotsFired = 0
@@ -135,6 +169,18 @@ class MainActivity : AppCompatActivity(), TransportListener {
     private lateinit var listAdapter: ArrayAdapter<String>
     private var btReceiverRegistered = false
     private var pendingBtAction: (() -> Unit)? = null
+
+    private val onlineTurnTicker = object : Runnable {
+        override fun run() {
+            if (gameMode == GameMode.ONLINE && !gameOver && currentScreen == Screen.BATTLE) {
+                if (onlineTurnSecondsLeft > 0) {
+                    onlineTurnSecondsLeft--
+                }
+                updateTurnBannerOnly()
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
 
     private val bluetoothAdapter: BluetoothAdapter?
         get() = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -195,6 +241,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         tournamentStore = TournamentStore(this)
         soundManager = SoundManager(this)
         soundManager.enabled = tournamentStore.isSoundEnabled()
+        onlineClient = OnlineClient(this)
 
         val root = findViewById<View>(R.id.rootContainer)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -212,6 +259,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
     private fun bindViews() {
         screenMenu = findViewById(R.id.screenMenu)
+        screenOnline = findViewById(R.id.screenOnline)
         screenLobby = findViewById(R.id.screenLobby)
         screenPlacement = findViewById(R.id.screenPlacement)
         screenBattle = findViewById(R.id.screenBattle)
@@ -222,10 +270,22 @@ class MainActivity : AppCompatActivity(), TransportListener {
         btnMenuSound = findViewById(R.id.btnMenuSound)
         btnBattleSound = findViewById(R.id.btnBattleSound)
         menuHeroBlock = findViewById(R.id.menuHeroBlock)
+        cardOnline = findViewById(R.id.cardOnline)
         cardWifi = findViewById(R.id.cardWifi)
         cardBt = findViewById(R.id.cardBt)
         cardBot = findViewById(R.id.cardBot)
         cardLeaderboard = findViewById(R.id.cardLeaderboard)
+
+        tvOnlineServerStatus = findViewById(R.id.tvOnlineServerStatus)
+        layoutOnlineWaiting = findViewById(R.id.layoutOnlineWaiting)
+        layoutOnlineControls = findViewById(R.id.layoutOnlineControls)
+        tvOnlineWaitTitle = findViewById(R.id.tvOnlineWaitTitle)
+        tvOnlineWaitDetail = findViewById(R.id.tvOnlineWaitDetail)
+        btnCopyRoomInvite = findViewById(R.id.btnCopyRoomInvite)
+        etCreateRoomCode = findViewById(R.id.etCreateRoomCode)
+        etCreateRoomPass = findViewById(R.id.etCreateRoomPass)
+        etJoinRoomCode = findViewById(R.id.etJoinRoomCode)
+        etJoinRoomPass = findViewById(R.id.etJoinRoomPass)
 
         tvLobbyTitle = findViewById(R.id.tvLobbyTitle)
         tvLobbyStatus = findViewById(R.id.tvLobbyStatus)
@@ -235,6 +295,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         tvListHeader = findViewById(R.id.tvListHeader)
         listLobbyDevices = findViewById(R.id.listLobbyDevices)
 
+        tvPlacementTitle = findViewById(R.id.tvPlacementTitle)
         tvPlacementHint = findViewById(R.id.tvPlacementHint)
         placementBoardView = findViewById(R.id.placementBoardView)
         btnRotateShip = findViewById(R.id.btnRotateShip)
@@ -247,6 +308,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         enemyBoardView = findViewById(R.id.enemyBoardView)
         myBoardView = findViewById(R.id.myBoardView)
 
+        btnTabOnlineRank = findViewById(R.id.btnTabOnlineRank)
         btnTabRanking = findViewById(R.id.btnTabRanking)
         btnTabHistory = findViewById(R.id.btnTabHistory)
         leaderboardListContainer = findViewById(R.id.leaderboardListContainer)
@@ -283,6 +345,12 @@ class MainActivity : AppCompatActivity(), TransportListener {
         btnMenuSound.setOnClickListener(toggleSound)
         btnBattleSound.setOnClickListener(toggleSound)
 
+        // Main menu mode buttons
+        findViewById<MaterialButton>(R.id.btnPlayOnline).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playRadar()
+            openOnlineScreen()
+        }
         findViewById<MaterialButton>(R.id.btnWifiHost).setOnClickListener { v ->
             pulseView(v)
             soundManager.playRadar()
@@ -306,8 +374,8 @@ class MainActivity : AppCompatActivity(), TransportListener {
         findViewById<MaterialButton>(R.id.btnPlayBot).setOnClickListener { v ->
             pulseView(v)
             soundManager.playRadar()
-            cleanupConnections()
-            isBotMode = true
+            cleanupAllConnections()
+            gameMode = GameMode.BOT
             isHost = true
             remoteName = "Адмирал Бот"
             botAI.reset()
@@ -319,40 +387,118 @@ class MainActivity : AppCompatActivity(), TransportListener {
             openLeaderboard()
         }
 
+        // Online Hub listeners
+        findViewById<MaterialButton>(R.id.btnOnlineBack).setOnClickListener {
+            soundManager.playClick()
+            cleanupAllConnections()
+            refreshProfileAndSoundUi()
+            showScreen(Screen.MENU)
+            animateMenuEntrance()
+        }
+        findViewById<MaterialButton>(R.id.btnOnlineReconnect).setOnClickListener {
+            soundManager.playRadar()
+            connectToOnlineServer()
+        }
+        findViewById<MaterialButton>(R.id.btnOnlineQuickPlay).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playRadar()
+            if (!onlineClient.isConnected) {
+                toast("Сначала дождитесь подключения к серверу")
+                connectToOnlineServer()
+                return@setOnClickListener
+            }
+            createdRoomCode = ""
+            createdRoomPass = ""
+            onlineClient.joinQuickQueue()
+        }
+        findViewById<MaterialButton>(R.id.btnOnlineCreateRoom).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playClick()
+            if (!onlineClient.isConnected) {
+                toast("Нет связи с сервером")
+                connectToOnlineServer()
+                return@setOnClickListener
+            }
+            val code = etCreateRoomCode.text.toString().trim().uppercase()
+            val pass = etCreateRoomPass.text.toString().trim()
+            if (pass.length < 2) {
+                toast("Введите пароль (минимум 2 символа)")
+                return@setOnClickListener
+            }
+            createdRoomPass = pass
+            onlineClient.createPrivateRoom(code, pass)
+        }
+        findViewById<MaterialButton>(R.id.btnOnlineJoinRoom).setOnClickListener { v ->
+            pulseView(v)
+            soundManager.playClick()
+            if (!onlineClient.isConnected) {
+                toast("Нет связи с сервером")
+                connectToOnlineServer()
+                return@setOnClickListener
+            }
+            val code = etJoinRoomCode.text.toString().trim().uppercase()
+            val pass = etJoinRoomPass.text.toString().trim()
+            if (code.isEmpty() || pass.isEmpty()) {
+                toast("Введите код и пароль комнаты")
+                return@setOnClickListener
+            }
+            onlineClient.joinPrivateRoom(code, pass)
+        }
+        btnCopyRoomInvite.setOnClickListener {
+            soundManager.playClick()
+            val text = "Морской бой — заходи в комнату!\nКод: $createdRoomCode\nПароль: $createdRoomPass"
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("SeaBattle Invite", text))
+            toast("Приглашение скопировано в буфер обмена")
+        }
+        findViewById<MaterialButton>(R.id.btnCancelOnlineWait).setOnClickListener {
+            soundManager.playClick()
+            onlineClient.leaveQuickQueue()
+            onlineClient.leaveRoomOrMatch()
+            showOnlineWaiting(false)
+        }
+
+        // Leaderboard listeners
         findViewById<MaterialButton>(R.id.btnLeaderboardBack).setOnClickListener {
             soundManager.playClick()
             refreshProfileAndSoundUi()
             showScreen(Screen.MENU)
             animateMenuEntrance()
         }
+        btnTabOnlineRank.setOnClickListener {
+            soundManager.playClick()
+            leaderboardTab = LeaderboardTab.ONLINE
+            renderLeaderboard()
+        }
         btnTabRanking.setOnClickListener {
             soundManager.playClick()
-            showHistoryTab = false
+            leaderboardTab = LeaderboardTab.LOCAL
             renderLeaderboard()
         }
         btnTabHistory.setOnClickListener {
             soundManager.playClick()
-            showHistoryTab = true
+            leaderboardTab = LeaderboardTab.HISTORY
             renderLeaderboard()
         }
         findViewById<MaterialButton>(R.id.btnResetLeaderboard).setOnClickListener {
             soundManager.playClick()
             AlertDialog.Builder(this)
-                .setTitle("Сбросить таблицу?")
-                .setMessage("Весь рейтинг капитанов и история боёв будут очищены.")
+                .setTitle("Сбросить локальную таблицу?")
+                .setMessage("Локальный рейтинг и история боёв на этом телефоне будут очищены (онлайн-рейтинг на сервере останется).")
                 .setPositiveButton("Сбросить") { _, _ ->
                     tournamentStore.clearAll()
                     renderLeaderboard()
                     refreshProfileAndSoundUi()
-                    toast("Турнирная таблица очищена")
+                    toast("Локальная таблица очищена")
                 }
                 .setNegativeButton("Отмена", null)
                 .show()
         }
 
+        // Local lobby listeners
         findViewById<MaterialButton>(R.id.btnLobbyBack).setOnClickListener {
             soundManager.playClick()
-            cleanupConnections()
+            cleanupAllConnections()
             refreshProfileAndSoundUi()
             showScreen(Screen.MENU)
             animateMenuEntrance()
@@ -390,6 +536,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
             }
         }
 
+        // Placement listeners
         placementBoardView.onCellClick = { x, y ->
             if (!myReady) {
                 val nextIndex = myBoard.ships.size
@@ -440,18 +587,29 @@ class MainActivity : AppCompatActivity(), TransportListener {
             soundManager.playRadar()
             myReady = true
             btnReadyBattle.isEnabled = false
-            if (isBotMode) {
-                opponentReady = true
-                startBattlePhase()
-            } else {
-                tvPlacementHint.text = if (opponentReady) {
-                    "Оба капитана готовы! Выходим в море..."
-                } else {
-                    "Вы готовы! Ждём, пока $remoteName расставит корабли..."
-                }
-                transport?.send(NetMessage.Ready)
-                if (opponentReady) {
+            when (gameMode) {
+                GameMode.BOT -> {
+                    opponentReady = true
                     startBattlePhase()
+                }
+                GameMode.LOCAL_NET -> {
+                    tvPlacementHint.text = if (opponentReady) {
+                        "Оба капитана готовы! Выходим в море..."
+                    } else {
+                        "Вы готовы! Ждём, пока $remoteName расставит корабли..."
+                    }
+                    transport?.send(NetMessage.Ready)
+                    if (opponentReady) {
+                        startBattlePhase()
+                    }
+                }
+                GameMode.ONLINE -> {
+                    tvPlacementHint.text = if (opponentReady) {
+                        "Отправляем флот на сервер..."
+                    } else {
+                        "Флот принят! Ждём готовности капитана $remoteName..."
+                    }
+                    onlineClient.submitFleet(myBoard.ships)
                 }
             }
         }
@@ -468,6 +626,242 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
         enemyBoardView.onCellClick = { x, y ->
             handlePlayerShot(x, y)
+        }
+    }
+
+    // --- Online Hub ---
+
+    private fun openOnlineScreen() {
+        cleanupAllConnections()
+        gameMode = GameMode.ONLINE
+        showOnlineWaiting(false)
+        showScreen(Screen.ONLINE)
+        connectToOnlineServer()
+    }
+
+    private fun connectToOnlineServer() {
+        tvOnlineServerStatus.text = "Подключение к боевому серверу..."
+        tvOnlineServerStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
+        onlineClient.connect(tournamentStore.getPlayerToken(), currentPlayerName())
+    }
+
+    private fun showOnlineWaiting(waiting: Boolean, title: String = "", detail: String = "", showCopy: Boolean = false) {
+        layoutOnlineWaiting.visibility = if (waiting) View.VISIBLE else View.GONE
+        layoutOnlineControls.visibility = if (waiting) View.GONE else View.VISIBLE
+        if (waiting) {
+            tvOnlineWaitTitle.text = title
+            tvOnlineWaitDetail.text = detail
+            btnCopyRoomInvite.visibility = if (showCopy) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun updateOnlineStatsPill() {
+        tvOnlineServerStatus.text = "🟢 Сервер в сети • Капитанов: $onlinePlayersCount • В очереди: $onlineQueueCount"
+        tvOnlineServerStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
+    }
+
+    // --- OnlineListener Callbacks ---
+
+    override fun onOnlineConnected(onlineCount: Int, queueCount: Int) {
+        runOnUiThread {
+            onlinePlayersCount = onlineCount
+            onlineQueueCount = queueCount
+            updateOnlineStatsPill()
+        }
+    }
+
+    override fun onOnlineStats(onlineCount: Int, queueCount: Int) {
+        runOnUiThread {
+            onlinePlayersCount = onlineCount
+            onlineQueueCount = queueCount
+            if (currentScreen == Screen.ONLINE) {
+                updateOnlineStatsPill()
+            }
+        }
+    }
+
+    override fun onQueueJoined(queueCount: Int) {
+        runOnUiThread {
+            onlineQueueCount = queueCount
+            updateOnlineStatsPill()
+            showOnlineWaiting(
+                waiting = true,
+                title = "📡 Поиск случайного соперника...",
+                detail = "Вы в очереди автоподбора. Как только подключится свободный капитан, бой начнётся автоматически.",
+                showCopy = false
+            )
+        }
+    }
+
+    override fun onQueueLeft() {
+        runOnUiThread {
+            if (currentScreen == Screen.ONLINE) {
+                showOnlineWaiting(false)
+            }
+        }
+    }
+
+    override fun onRoomCreated(code: String) {
+        runOnUiThread {
+            createdRoomCode = code
+            soundManager.playRadar()
+            showOnlineWaiting(
+                waiting = true,
+                title = "🔐 Комната создана: $code",
+                detail = "Передайте другу код и пароль.\nКод комнаты: $code\nПароль: $createdRoomPass\n\nОжидание подключения друга...",
+                showCopy = true
+            )
+        }
+    }
+
+    override fun onMatchFound(roomId: String, opponentName: String, yourTurn: Boolean) {
+        runOnUiThread {
+            gameMode = GameMode.ONLINE
+            remoteName = opponentName.ifBlank { "Соперник" }
+            isHost = yourTurn
+            soundManager.playRadar()
+            toast("Соперник найден: $remoteName!")
+            startPlacementPhase()
+        }
+    }
+
+    override fun onOpponentReady() {
+        runOnUiThread {
+            opponentReady = true
+            soundManager.playRadar()
+            if (!myReady) {
+                tvPlacementHint.text = "$remoteName уже готов! Завершите расстановку флота."
+            }
+        }
+    }
+
+    override fun onBattleStart(yourTurn: Boolean, turnSeconds: Int) {
+        runOnUiThread {
+            myTurn = yourTurn
+            onlineTurnSecondsLeft = turnSeconds
+            startBattlePhase()
+        }
+    }
+
+    override fun onOnlineShotEvent(
+        isMyShot: Boolean,
+        x: Int,
+        y: Int,
+        outcome: ShotOutcome,
+        sunkCells: List<Pair<Int, Int>>,
+        nextTurnIsYou: Boolean,
+        turnSeconds: Int,
+        isAuto: Boolean
+    ) {
+        runOnUiThread {
+            if (gameOver) return@runOnUiThread
+            waitingShotResult = false
+            onlineTurnSecondsLeft = turnSeconds
+            val coord = coordLabel(x, y)
+            val autoTag = if (isAuto) " (авто по таймеру)" else ""
+
+            if (isMyShot) {
+                myShotsFired++
+                if (outcome == ShotOutcome.HIT || outcome == ShotOutcome.SUNK) {
+                    myShotsHit++
+                }
+                enemyBoard.applyRemoteShotResult(x, y, outcome, sunkCells)
+                enemyBoardView.triggerShotEffect(x, y, outcome, sunkCells)
+                playOutcomeSound(outcome)
+                tvCombatLog.text = when (outcome) {
+                    ShotOutcome.MISS -> "Залп $coord$autoTag — ВСПЛЕСК (мимо)"
+                    ShotOutcome.HIT -> "Залп $coord$autoTag — ПОПАДАНИЕ! Стреляйте ещё!"
+                    ShotOutcome.SUNK -> "Залп $coord$autoTag — КОРАБЛЬ ПОТОПЛЕН!"
+                    ShotOutcome.ALREADY_SHOT -> tvCombatLog.text
+                }
+            } else {
+                enemyShotsFired++
+                if (outcome == ShotOutcome.HIT || outcome == ShotOutcome.SUNK) {
+                    enemyShotsHit++
+                }
+                myBoard.receiveShot(x, y)
+                myBoardView.triggerShotEffect(x, y, outcome, sunkCells)
+                playOutcomeSound(outcome)
+                tvCombatLog.text = when (outcome) {
+                    ShotOutcome.MISS -> "$remoteName → $coord$autoTag: мимо!"
+                    ShotOutcome.HIT -> "$remoteName → $coord$autoTag: ПОПАДАНИЕ!"
+                    ShotOutcome.SUNK -> "$remoteName → $coord$autoTag: наш корабль потоплен!"
+                    ShotOutcome.ALREADY_SHOT -> tvCombatLog.text
+                }
+            }
+
+            myTurn = nextTurnIsYou
+            updateBattleUi()
+        }
+    }
+
+    override fun onOnlineGameOver(
+        won: Boolean,
+        reason: String,
+        earnedPoints: Int,
+        mySunkCount: Int,
+        enemySunkCount: Int,
+        accuracy: Int
+    ) {
+        runOnUiThread {
+            if (gameOver) return@runOnUiThread
+            finishGame(won = won, onlineReason = reason, onlinePointsOverride = earnedPoints)
+        }
+    }
+
+    override fun onOpponentConnectionState(connected: Boolean, waitSeconds: Int) {
+        runOnUiThread {
+            if (connected) {
+                toast("$remoteName вернулся в бой!")
+                tvCombatLog.text = "$remoteName переподключился — бой продолжается!"
+            } else {
+                toast("$remoteName потерял связь. Ждём ${waitSeconds}с...")
+                tvCombatLog.text = "У $remoteName пропала связь (ожидание ${waitSeconds}с)..."
+            }
+        }
+    }
+
+    override fun onOnlineRematchOffer() {
+        runOnUiThread {
+            opponentRematchRequested = true
+            soundManager.playRadar()
+            toast("$remoteName предлагает реванш!")
+        }
+    }
+
+    override fun onOnlineRematchStart(opponentName: String) {
+        runOnUiThread {
+            remoteName = opponentName.ifBlank { remoteName }
+            soundManager.playRadar()
+            startPlacementPhase()
+        }
+    }
+
+    override fun onOnlineError(message: String) {
+        runOnUiThread {
+            toast(message)
+            if (currentScreen == Screen.PLACEMENT && myReady) {
+                myReady = false
+                btnReadyBattle.isEnabled = true
+                tvPlacementHint.text = message
+            }
+        }
+    }
+
+    override fun onOnlineDisconnected(reason: String) {
+        runOnUiThread {
+            mainHandler.removeCallbacks(onlineTurnTicker)
+            if (currentScreen == Screen.ONLINE) {
+                showOnlineWaiting(false)
+                tvOnlineServerStatus.text = "🔴 $reason (нажмите ↻ для переподключения)"
+                tvOnlineServerStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_red))
+            } else if (gameMode == GameMode.ONLINE && (currentScreen == Screen.PLACEMENT || currentScreen == Screen.BATTLE)) {
+                toast(reason)
+                cleanupAllConnections()
+                refreshProfileAndSoundUi()
+                showScreen(Screen.MENU)
+                animateMenuEntrance()
+            }
         }
     }
 
@@ -502,12 +896,15 @@ class MainActivity : AppCompatActivity(), TransportListener {
         }
         AlertDialog.Builder(this)
             .setTitle("Имя капитана")
-            .setMessage("Это имя увидят соперники по Wi-Fi/Bluetooth и оно попадёт в турнирную таблицу.")
+            .setMessage("Это имя увидят соперники в онлайне, Wi-Fi и Bluetooth, а также оно попадёт в турнирную таблицу.")
             .setView(wrap)
             .setPositiveButton("Сохранить") { _, _ ->
                 val entered = input.text.toString().trim()
                 if (entered.isNotEmpty()) {
                     tournamentStore.setPlayerName(entered)
+                    if (onlineClient.isConnected) {
+                        onlineClient.updateName(entered)
+                    }
                     refreshProfileAndSoundUi()
                     soundManager.playRadar()
                     toast("Позывной обновлён: $entered")
@@ -518,16 +915,16 @@ class MainActivity : AppCompatActivity(), TransportListener {
     }
 
     private fun animateMenuEntrance() {
-        val items = listOf(menuHeroBlock, cardWifi, cardBt, cardBot, cardLeaderboard)
+        val items = listOf(menuHeroBlock, cardOnline, cardWifi, cardBt, cardBot, cardLeaderboard)
         val interp = DecelerateInterpolator()
         items.forEachIndexed { idx, view ->
             view.alpha = 0f
-            view.translationY = 42f
+            view.translationY = 36f
             view.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setStartDelay(idx * 55L)
-                .setDuration(320L)
+                .setStartDelay(idx * 45L)
+                .setDuration(290L)
                 .setInterpolator(interp)
                 .start()
         }
@@ -540,7 +937,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         view.animate()
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(150L)
+            .setDuration(140L)
             .start()
     }
 
@@ -555,130 +952,155 @@ class MainActivity : AppCompatActivity(), TransportListener {
         leaderboardListContainer.removeAllViews()
         val myName = currentPlayerName()
 
-        if (!showHistoryTab) {
-            btnTabRanking.alpha = 1.0f
-            btnTabHistory.alpha = 0.65f
-            val standings = tournamentStore.getStandings()
-            if (standings.isEmpty()) {
-                leaderboardListContainer.addView(makeEmptyStateText("Пока нет завершённых боёв.\nСыграйте по Wi-Fi, Bluetooth или с ботом!"))
-                return
-            }
-            standings.forEachIndexed { index, st ->
-                val medal = when (index) {
-                    0 -> "🥇"
-                    1 -> "🥈"
-                    2 -> "🥉"
-                    else -> "#${index + 1}"
-                }
-                val isMe = st.name.equals(myName, ignoreCase = true)
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = ContextCompat.getDrawable(
-                        this@MainActivity,
-                        if (isMe) R.drawable.bg_card_gold else R.drawable.bg_card
-                    )
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(10) }
-                }
+        btnTabOnlineRank.alpha = if (leaderboardTab == LeaderboardTab.ONLINE) 1.0f else 0.6f
+        btnTabRanking.alpha = if (leaderboardTab == LeaderboardTab.LOCAL) 1.0f else 0.6f
+        btnTabHistory.alpha = if (leaderboardTab == LeaderboardTab.HISTORY) 1.0f else 0.6f
 
-                val rankTv = TextView(this).apply {
-                    text = medal
-                    textSize = if (index < 3) 22f else 16f
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_gold))
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(dp(42), LinearLayout.LayoutParams.WRAP_CONTENT)
-                }
-
-                val infoCol = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginStart = dp(8)
+        when (leaderboardTab) {
+            LeaderboardTab.ONLINE -> {
+                leaderboardListContainer.addView(makeEmptyStateText("Загрузка глобального онлайн-рейтинга..."))
+                onlineClient.fetchGlobalLeaderboard { list, err ->
+                    runOnUiThread {
+                        if (currentScreen != Screen.LEADERBOARD || leaderboardTab != LeaderboardTab.ONLINE) return@runOnUiThread
+                        leaderboardListContainer.removeAllViews()
+                        if (err != null || list == null) {
+                            leaderboardListContainer.addView(makeEmptyStateText(err ?: "Не удалось загрузить рейтинг"))
+                            return@runOnUiThread
+                        }
+                        if (list.isEmpty()) {
+                            leaderboardListContainer.addView(makeEmptyStateText("Онлайн-таблица пока пуста.\nСтаньте первым чемпионом!"))
+                            return@runOnUiThread
+                        }
+                        renderCaptainList(list, myName)
                     }
                 }
-                val nameTv = TextView(this).apply {
-                    text = if (isMe) "${st.name} (Вы)" else st.name
-                    textSize = 16f
-                    setTextColor(Color.WHITE)
-                    typeface = Typeface.DEFAULT_BOLD
-                }
-                val subTv = TextView(this).apply {
-                    text = "Побед: ${st.wins}  •  Пораж.: ${st.losses}  •  Винрейт: ${st.winRate}%  •  Точн.: ${st.accuracy}%"
-                    textSize = 12f
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
-                }
-                infoCol.addView(nameTv)
-                infoCol.addView(subTv)
-
-                val ptsTv = TextView(this).apply {
-                    text = "${st.points}\nочк."
-                    gravity = Gravity.END
-                    textSize = 14f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_cyan))
-                }
-
-                card.addView(rankTv)
-                card.addView(infoCol)
-                card.addView(ptsTv)
-                leaderboardListContainer.addView(card)
             }
-        } else {
-            btnTabRanking.alpha = 0.65f
-            btnTabHistory.alpha = 1.0f
-            val history = tournamentStore.getHistory()
-            if (history.isEmpty()) {
-                leaderboardListContainer.addView(makeEmptyStateText("История боёв пока пуста."))
-                return
+            LeaderboardTab.LOCAL -> {
+                val standings = tournamentStore.getStandings()
+                if (standings.isEmpty()) {
+                    leaderboardListContainer.addView(makeEmptyStateText("Пока нет завершённых боёв.\nСыграйте онлайн, по Wi-Fi, Bluetooth или с ботом!"))
+                    return
+                }
+                renderCaptainList(standings, myName)
             }
-            for (m in history) {
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
-                    setPadding(dp(14), dp(10), dp(14), dp(10))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(8) }
+            LeaderboardTab.HISTORY -> {
+                val history = tournamentStore.getHistory()
+                if (history.isEmpty()) {
+                    leaderboardListContainer.addView(makeEmptyStateText("История боёв пока пуста."))
+                    return
                 }
-                val topRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                val outcomeTv = TextView(this).apply {
-                    text = if (m.won) "🏆 ПОБЕДА (+${m.pointsEarned})" else "💥 ПОРАЖЕНИЕ (+${m.pointsEarned})"
-                    textSize = 14f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(
-                        ContextCompat.getColor(
-                            this@MainActivity,
-                            if (m.won) R.color.accent_green else R.color.accent_red
+                for (m in history) {
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
+                        setPadding(dp(14), dp(10), dp(14), dp(10))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(8) }
+                    }
+                    val topRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    val outcomeTv = TextView(this).apply {
+                        text = if (m.won) "🏆 ПОБЕДА (+${m.pointsEarned})" else "💥 ПОРАЖЕНИЕ (+${m.pointsEarned})"
+                        textSize = 14f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(
+                            ContextCompat.getColor(
+                                this@MainActivity,
+                                if (m.won) R.color.accent_green else R.color.accent_red
+                            )
                         )
-                    )
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                val metaTv = TextView(this).apply {
-                    text = "${m.mode} • ${m.timestamp}"
-                    textSize = 11f
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
-                }
-                topRow.addView(outcomeTv)
-                topRow.addView(metaTv)
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    val metaTv = TextView(this).apply {
+                        text = "${m.mode} • ${m.timestamp}"
+                        textSize = 11f
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                    }
+                    topRow.addView(outcomeTv)
+                    topRow.addView(metaTv)
 
-                val detailTv = TextView(this).apply {
-                    text = "${m.playerName} vs ${m.opponentName}   |   Корабли: ${m.mySunk}:${m.enemySunk}   |   Точн.: ${m.accuracy}%"
-                    textSize = 12f
-                    setTextColor(Color.WHITE)
-                    setPadding(0, dp(4), 0, 0)
+                    val detailTv = TextView(this).apply {
+                        text = "${m.playerName} vs ${m.opponentName}   |   Корабли: ${m.mySunk}:${m.enemySunk}   |   Точн.: ${m.accuracy}%"
+                        textSize = 12f
+                        setTextColor(Color.WHITE)
+                        setPadding(0, dp(4), 0, 0)
+                    }
+                    card.addView(topRow)
+                    card.addView(detailTv)
+                    leaderboardListContainer.addView(card)
                 }
-                card.addView(topRow)
-                card.addView(detailTv)
-                leaderboardListContainer.addView(card)
             }
+        }
+    }
+
+    private fun renderCaptainList(standings: List<CaptainStats>, myName: String) {
+        standings.forEachIndexed { index, st ->
+            val medal = when (index) {
+                0 -> "🥇"
+                1 -> "🥈"
+                2 -> "🥉"
+                else -> "#${index + 1}"
+            }
+            val isMe = st.name.equals(myName, ignoreCase = true)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ContextCompat.getDrawable(
+                    this@MainActivity,
+                    if (isMe) R.drawable.bg_card_gold else R.drawable.bg_card
+                )
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+            }
+
+            val rankTv = TextView(this).apply {
+                text = medal
+                textSize = if (index < 3) 22f else 16f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_gold))
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(42), LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+
+            val infoCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(8)
+                }
+            }
+            val nameTv = TextView(this).apply {
+                text = if (isMe) "${st.name} (Вы)" else st.name
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val subTv = TextView(this).apply {
+                text = "Побед: ${st.wins}  •  Пораж.: ${st.losses}  •  Винрейт: ${st.winRate}%  •  Точн.: ${st.accuracy}%"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            }
+            infoCol.addView(nameTv)
+            infoCol.addView(subTv)
+
+            val ptsTv = TextView(this).apply {
+                text = "${st.points}\nочк."
+                gravity = Gravity.END
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_cyan))
+            }
+
+            card.addView(rankTv)
+            card.addView(infoCol)
+            card.addView(ptsTv)
+            leaderboardListContainer.addView(card)
         }
     }
 
@@ -697,8 +1119,8 @@ class MainActivity : AppCompatActivity(), TransportListener {
     // --- Wi-Fi Lobby ---
 
     private fun openWifiHost() {
-        cleanupConnections()
-        isBotMode = false
+        cleanupAllConnections()
+        gameMode = GameMode.LOCAL_NET
         lobbyMode = LobbyMode.WIFI_HOST
         showScreen(Screen.LOBBY)
         tvLobbyTitle.text = "📡 Wi-Fi: Создать игру"
@@ -720,8 +1142,8 @@ class MainActivity : AppCompatActivity(), TransportListener {
     }
 
     private fun openWifiClient() {
-        cleanupConnections()
-        isBotMode = false
+        cleanupAllConnections()
+        gameMode = GameMode.LOCAL_NET
         lobbyMode = LobbyMode.WIFI_CLIENT
         discoveredWifiHosts.clear()
         listAdapter.clear()
@@ -786,9 +1208,9 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
     @SuppressLint("MissingPermission")
     private fun openBtHost() {
-        cleanupConnections()
+        cleanupAllConnections()
         val adapter = bluetoothAdapter ?: return
-        isBotMode = false
+        gameMode = GameMode.LOCAL_NET
         lobbyMode = LobbyMode.BT_HOST
         showScreen(Screen.LOBBY)
         tvLobbyTitle.text = "🔵 Bluetooth: Создать"
@@ -811,9 +1233,9 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
     @SuppressLint("MissingPermission")
     private fun openBtClient() {
-        cleanupConnections()
+        cleanupAllConnections()
         val adapter = bluetoothAdapter ?: return
-        isBotMode = false
+        gameMode = GameMode.LOCAL_NET
         lobbyMode = LobbyMode.BT_CLIENT
         discoveredBtDevices.clear()
         showScreen(Screen.LOBBY)
@@ -866,12 +1288,13 @@ class MainActivity : AppCompatActivity(), TransportListener {
         listAdapter.notifyDataSetChanged()
     }
 
-    // --- TransportListener ---
+    // --- Local TransportListener ---
 
     override fun onConnected(transport: GameTransport, isHost: Boolean) {
         runOnUiThread {
             this.transport = transport
             this.isHost = isHost
+            this.gameMode = GameMode.LOCAL_NET
             this.lobbyMode = LobbyMode.NONE
             unregisterBtReceiver()
             soundManager.playRadar()
@@ -896,12 +1319,8 @@ class MainActivity : AppCompatActivity(), TransportListener {
                         tvPlacementHint.text = "$remoteName уже готов! Завершите расстановку флота."
                     }
                 }
-                is NetMessage.Shot -> {
-                    handleIncomingShot(message.x, message.y)
-                }
-                is NetMessage.ShotResult -> {
-                    handleShotResult(message.x, message.y, message.outcome, message.sunkCells)
-                }
+                is NetMessage.Shot -> handleIncomingLocalShot(message.x, message.y)
+                is NetMessage.ShotResult -> handleLocalShotResult(message.x, message.y, message.outcome, message.sunkCells)
                 NetMessage.Rematch -> {
                     opponentRematchRequested = true
                     soundManager.playRadar()
@@ -911,17 +1330,15 @@ class MainActivity : AppCompatActivity(), TransportListener {
                         toast("$remoteName предлагает реванш!")
                     }
                 }
-                NetMessage.Disconnect -> {
-                    onDisconnected("$remoteName вышел из боя")
-                }
+                NetMessage.Disconnect -> onDisconnected("$remoteName вышел из боя")
             }
         }
     }
 
     override fun onDisconnected(reason: String) {
         runOnUiThread {
-            if (isBotMode || transport == null) return@runOnUiThread
-            cleanupConnections()
+            if (gameMode != GameMode.LOCAL_NET || transport == null) return@runOnUiThread
+            cleanupAllConnections()
             toast(reason)
             refreshProfileAndSoundUi()
             showScreen(Screen.MENU)
@@ -941,6 +1358,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
     // --- Placement Phase ---
 
     private fun startPlacementPhase() {
+        mainHandler.removeCallbacks(onlineTurnTicker)
         myBoard.clear()
         enemyBoard.clear()
         myReady = false
@@ -951,6 +1369,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         opponentRematchRequested = false
         placeHorizontal = true
 
+        tvPlacementTitle.text = if (gameMode == GameMode.ONLINE) "⚓ Бой vs $remoteName" else "⚓ Расстановка флота"
         showScreen(Screen.PLACEMENT)
         updatePlacementUi()
     }
@@ -975,7 +1394,9 @@ class MainActivity : AppCompatActivity(), TransportListener {
     private fun startBattlePhase() {
         gameOver = false
         waitingShotResult = false
-        myTurn = isHost
+        if (gameMode != GameMode.ONLINE) {
+            myTurn = isHost
+        }
         myShotsFired = 0
         myShotsHit = 0
         enemyShotsFired = 0
@@ -986,6 +1407,11 @@ class MainActivity : AppCompatActivity(), TransportListener {
         showScreen(Screen.BATTLE)
         soundManager.playRadar()
         updateBattleUi()
+
+        mainHandler.removeCallbacks(onlineTurnTicker)
+        if (gameMode == GameMode.ONLINE) {
+            mainHandler.postDelayed(onlineTurnTicker, 1000L)
+        }
     }
 
     private fun coordLabel(x: Int, y: Int): String {
@@ -997,21 +1423,30 @@ class MainActivity : AppCompatActivity(), TransportListener {
         if (gameOver || !myTurn || waitingShotResult) return
         if (!enemyBoard.canShootAt(x, y)) return
 
-        myShotsFired++
         soundManager.playShot()
         enemyBoardView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
 
-        if (isBotMode) {
-            val (outcome, sunkCells) = botAI.board.receiveShot(x, y)
-            handleShotResult(x, y, outcome, sunkCells)
-        } else {
-            waitingShotResult = true
-            tvCombatLog.text = "Залп по ${coordLabel(x, y)}..."
-            transport?.send(NetMessage.Shot(x, y))
+        when (gameMode) {
+            GameMode.BOT -> {
+                myShotsFired++
+                val (outcome, sunkCells) = botAI.board.receiveShot(x, y)
+                handleLocalShotResult(x, y, outcome, sunkCells)
+            }
+            GameMode.LOCAL_NET -> {
+                myShotsFired++
+                waitingShotResult = true
+                tvCombatLog.text = "Залп по ${coordLabel(x, y)}..."
+                transport?.send(NetMessage.Shot(x, y))
+            }
+            GameMode.ONLINE -> {
+                waitingShotResult = true
+                tvCombatLog.text = "Залп по ${coordLabel(x, y)}..."
+                onlineClient.fireShot(x, y)
+            }
         }
     }
 
-    private fun handleIncomingShot(x: Int, y: Int) {
+    private fun handleIncomingLocalShot(x: Int, y: Int) {
         if (gameOver) return
         enemyShotsFired++
         val (outcome, sunkCells) = myBoard.receiveShot(x, y)
@@ -1040,7 +1475,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         updateBattleUi()
     }
 
-    private fun handleShotResult(
+    private fun handleLocalShotResult(
         x: Int,
         y: Int,
         outcome: ShotOutcome,
@@ -1070,7 +1505,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
         if (outcome == ShotOutcome.MISS) {
             myTurn = false
             updateBattleUi()
-            if (isBotMode) {
+            if (gameMode == GameMode.BOT) {
                 scheduleBotTurn()
             }
         } else {
@@ -1090,7 +1525,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
     private fun scheduleBotTurn() {
         mainHandler.postDelayed({
-            if (!isBotMode || gameOver || myTurn) return@postDelayed
+            if (gameMode != GameMode.BOT || gameOver || myTurn) return@postDelayed
             enemyShotsFired++
             val (bx, by) = botAI.chooseShot(myBoard)
             val (outcome, sunkCells) = myBoard.receiveShot(bx, by)
@@ -1123,29 +1558,40 @@ class MainActivity : AppCompatActivity(), TransportListener {
         }, 620)
     }
 
+    private fun updateTurnBannerOnly() {
+        if (gameOver) return
+        val timerSuffix = if (gameMode == GameMode.ONLINE && onlineTurnSecondsLeft > 0) " (${onlineTurnSecondsLeft}с)" else ""
+        if (myTurn) {
+            tvTurnBanner.text = "🎯 ВАШ ХОД$timerSuffix"
+            tvTurnBanner.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
+        } else {
+            tvTurnBanner.text = "⏳ ХОД СОПЕРНИКА$timerSuffix"
+            tvTurnBanner.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
+        }
+    }
+
     private fun updateBattleUi() {
         val myLeft = myBoard.remainingOwnShips()
         val enemyLeft = (Board.STANDARD_FLEET.size - enemyBoard.sunkEnemyShipsCount).coerceAtLeast(0)
-        val modeLabel = if (isBotMode) "Бот" else (transport?.label ?: "Сеть")
+        val modeLabel = when (gameMode) {
+            GameMode.BOT -> "Бот"
+            GameMode.ONLINE -> "Онлайн"
+            GameMode.LOCAL_NET -> transport?.label ?: "Сеть"
+        }
         tvBattleStats.text = "${currentPlayerName()}: $myLeft  |  $remoteName: $enemyLeft  ($modeLabel)"
-
         enemyBoardView.highlightActiveTurn = (!gameOver && myTurn)
 
-        if (gameOver) return
-        if (myTurn) {
-            tvTurnBanner.text = "🎯 ВАШ ХОД — ОГОНЬ!"
-            tvTurnBanner.setTextColor(ContextCompat.getColor(this, R.color.accent_green))
-        } else {
-            tvTurnBanner.text = "⏳ ХОД СОПЕРНИКА..."
-            tvTurnBanner.setTextColor(ContextCompat.getColor(this, R.color.accent_amber))
+        if (!gameOver) {
+            updateTurnBannerOnly()
+            pulseView(tvTurnBanner)
         }
-        pulseView(tvTurnBanner)
         myBoardView.invalidate()
         enemyBoardView.invalidate()
     }
 
-    private fun finishGame(won: Boolean) {
+    private fun finishGame(won: Boolean, onlineReason: String = "", onlinePointsOverride: Int = -1) {
         gameOver = true
+        mainHandler.removeCallbacks(onlineTurnTicker)
         enemyBoardView.highlightActiveTurn = false
         tvTurnBanner.text = if (won) "🏆 ПОБЕДА!" else "💥 ПОРАЖЕНИЕ"
         tvTurnBanner.setTextColor(
@@ -1155,8 +1601,12 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
         if (won) soundManager.playVictory() else soundManager.playDefeat()
 
-        val modeLabel = if (isBotMode) "Бот" else (transport?.label ?: "Сеть")
-        val earnedPoints = tournamentStore.recordMatch(
+        val modeLabel = when (gameMode) {
+            GameMode.BOT -> "Бот"
+            GameMode.ONLINE -> "Онлайн"
+            GameMode.LOCAL_NET -> transport?.label ?: "Сеть"
+        }
+        val localPoints = tournamentStore.recordMatch(
             myName = currentPlayerName(),
             opponentName = remoteName,
             mode = modeLabel,
@@ -1168,42 +1618,55 @@ class MainActivity : AppCompatActivity(), TransportListener {
             enemyShotsFired = enemyShotsFired,
             enemyShotsHit = enemyShotsHit
         )
+        val earnedPoints = if (onlinePointsOverride >= 0) onlinePointsOverride else localPoints
         val acc = if (myShotsFired > 0) (myShotsHit * 100) / myShotsFired else 0
 
+        val reasonLine = if (onlineReason.isNotBlank()) "$onlineReason\n\n" else ""
         val summary = if (won) {
-            "Весь флот капитана $remoteName потоплен!\n\nТочность: $acc%\nНачислено очков в турнир: +$earnedPoints"
+            "${reasonLine}Вы победили капитана $remoteName!\nТочность: $acc%\nОчки в турнир: +$earnedPoints"
         } else {
-            "Капитан $remoteName потопил ваш флот.\n\nПотоплено врагов: ${enemyBoard.sunkEnemyShipsCount}/10\nТочность: $acc%\nОчки в турнир: +$earnedPoints"
+            "${reasonLine}Капитан $remoteName оказался сильнее.\nПотоплено врагов: ${enemyBoard.sunkEnemyShipsCount}/10\nТочность: $acc%\nОчки в турнир: +$earnedPoints"
         }
 
         AlertDialog.Builder(this)
-            .setTitle(if (won) "🏆 Победа в сражении!" else "💥 Флот потоплен")
+            .setTitle(if (won) "🏆 Победа в сражении!" else "💥 Бой завершён")
             .setMessage(summary)
             .setCancelable(false)
             .setPositiveButton("Реванш") { _, _ ->
                 soundManager.playRadar()
-                if (isBotMode) {
-                    botAI.reset()
-                    startPlacementPhase()
-                } else {
-                    myRematchRequested = true
-                    transport?.send(NetMessage.Rematch)
-                    if (opponentRematchRequested) {
+                when (gameMode) {
+                    GameMode.BOT -> {
+                        botAI.reset()
                         startPlacementPhase()
-                    } else {
+                    }
+                    GameMode.LOCAL_NET -> {
+                        myRematchRequested = true
+                        transport?.send(NetMessage.Rematch)
+                        if (opponentRematchRequested) {
+                            startPlacementPhase()
+                        } else {
+                            tvTurnBanner.text = "Ждём согласия на реванш..."
+                        }
+                    }
+                    GameMode.ONLINE -> {
+                        myRematchRequested = true
+                        onlineClient.requestRematch()
                         tvTurnBanner.text = "Ждём согласия на реванш..."
                     }
                 }
             }
             .setNeutralButton("Турнир") { _, _ ->
                 soundManager.playClick()
-                cleanupConnections()
+                if (gameMode == GameMode.ONLINE) onlineClient.leaveRoomOrMatch()
+                cleanupAllConnections()
                 refreshProfileAndSoundUi()
+                leaderboardTab = if (gameMode == GameMode.ONLINE) LeaderboardTab.ONLINE else LeaderboardTab.LOCAL
                 openLeaderboard()
             }
             .setNegativeButton("В меню") { _, _ ->
                 soundManager.playClick()
-                cleanupConnections()
+                if (gameMode == GameMode.ONLINE) onlineClient.leaveRoomOrMatch()
+                cleanupAllConnections()
                 refreshProfileAndSoundUi()
                 showScreen(Screen.MENU)
                 animateMenuEntrance()
@@ -1219,8 +1682,12 @@ class MainActivity : AppCompatActivity(), TransportListener {
             .setMessage("Текущая партия и соединение будут закрыты.")
             .setPositiveButton("Выйти") { _, _ ->
                 soundManager.playClick()
-                transport?.send(NetMessage.Disconnect)
-                cleanupConnections()
+                if (gameMode == GameMode.ONLINE) {
+                    onlineClient.leaveRoomOrMatch()
+                } else {
+                    transport?.send(NetMessage.Disconnect)
+                }
+                cleanupAllConnections()
                 refreshProfileAndSoundUi()
                 showScreen(Screen.MENU)
                 animateMenuEntrance()
@@ -1230,8 +1697,10 @@ class MainActivity : AppCompatActivity(), TransportListener {
     }
 
     private fun showScreen(screen: Screen) {
+        currentScreen = screen
         val mapping = listOf(
             Pair(Screen.MENU, screenMenu),
+            Pair(Screen.ONLINE, screenOnline),
             Pair(Screen.LOBBY, screenLobby),
             Pair(Screen.PLACEMENT, screenPlacement),
             Pair(Screen.BATTLE, screenBattle),
@@ -1241,19 +1710,20 @@ class MainActivity : AppCompatActivity(), TransportListener {
             if (target == screen) {
                 view.alpha = 0f
                 view.visibility = View.VISIBLE
-                view.animate().alpha(1f).setDuration(220L).start()
+                view.animate().alpha(1f).setDuration(200L).start()
             } else {
                 view.visibility = View.GONE
             }
         }
     }
 
-    private fun cleanupConnections() {
+    private fun cleanupAllConnections() {
         mainHandler.removeCallbacksAndMessages(null)
         wifiHelper.stopPending()
         btHelper.stopPending()
         transport?.close()
         transport = null
+        onlineClient.disconnect()
         lobbyMode = LobbyMode.NONE
         unregisterBtReceiver()
     }
@@ -1283,7 +1753,7 @@ class MainActivity : AppCompatActivity(), TransportListener {
 
     override fun onDestroy() {
         super.onDestroy()
-        cleanupConnections()
+        cleanupAllConnections()
         soundManager.release()
     }
 }

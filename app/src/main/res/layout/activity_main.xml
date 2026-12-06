@@ -12,7 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- SCREEN 1: COLORFUL ANIMATED MAIN MENU -->
+    <!-- SCREEN 1: MAIN MENU -->
     <ScrollView
         android:id="@+id/screenMenu"
         android:layout_width="match_parent"
@@ -24,7 +24,7 @@
             android:layout_height="wrap_content"
             android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:padding="16dp">
 
             <!-- Top Profile & Sound Bar -->
             <LinearLayout
@@ -84,13 +84,13 @@
                     android:textSize="18sp" />
             </LinearLayout>
 
-            <!-- Hero Emblem & Animated Title -->
+            <!-- Hero Emblem & Title -->
             <LinearLayout
                 android:id="@+id/menuHeroBlock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:layout_marginBottom="18dp"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="14dp"
                 android:gravity="center"
                 android:orientation="vertical">
 
@@ -98,43 +98,43 @@
                     android:id="@+id/tvHeroTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:letterSpacing="0.1"
+                    android:letterSpacing="0.08"
                     android:shadowColor="#AA38BDF8"
                     android:shadowDx="0"
                     android:shadowDy="0"
                     android:shadowRadius="16"
                     android:text="⚓ МОРСКОЙ БОЙ"
                     android:textColor="@color/text_primary"
-                    android:textSize="28sp"
+                    android:textSize="27sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:letterSpacing="0.06"
-                    android:text="ФЛОТ • РАДАР • WI-FI &amp; BLUETOOTH"
+                    android:layout_marginTop="3dp"
+                    android:letterSpacing="0.05"
+                    android:text="ОНЛАЙН • WI-FI • BLUETOOTH • ТУРНИР"
                     android:textColor="@color/accent_cyan"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Wi-Fi Card -->
+            <!-- ONLINE HERO CARD -->
             <LinearLayout
-                android:id="@+id/cardWifi"
+                android:id="@+id/cardOnline"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:background="@drawable/bg_card_wifi"
+                android:layout_marginBottom="11dp"
+                android:background="@drawable/bg_card_online"
                 android:orientation="vertical"
                 android:padding="15dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="📡  Wi-Fi Сражение (одна сеть)"
+                    android:text="🌐  Играть онлайн"
                     android:textColor="@color/text_primary"
-                    android:textSize="17sp"
+                    android:textSize="18sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -142,7 +142,45 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
                     android:layout_marginBottom="11dp"
-                    android:text="Автопоиск кораблей в локальной сети или вход по IP"
+                    android:text="Случайный соперник через интернет или закрытая комната с паролем для друзей"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPlayOnline"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Войти в онлайн"
+                    android:textColor="#04151F"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/accent_emerald"
+                    app:cornerRadius="12dp" />
+            </LinearLayout>
+
+            <!-- Wi-Fi Card -->
+            <LinearLayout
+                android:id="@+id/cardWifi"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="11dp"
+                android:background="@drawable/bg_card_wifi"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="📡  Wi-Fi (одна локальная сеть)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="10dp"
+                    android:text="Автопоиск игр в вашей сети или прямое подключение по IP"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
@@ -176,25 +214,25 @@
                 android:id="@+id/cardBt"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="11dp"
                 android:background="@drawable/bg_card_bt"
                 android:orientation="vertical"
-                android:padding="15dp">
+                android:padding="14dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🔵  Bluetooth Дуэль (без роутера)"
+                    android:text="🔵  Bluetooth (без роутера)"
                     android:textColor="@color/text_primary"
-                    android:textSize="17sp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:layout_marginBottom="11dp"
-                    android:text="Прямой радиоканал между двумя смартфонами рядом"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="10dp"
+                    android:text="Прямое соединение двух смартфонов рядом"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
@@ -224,30 +262,30 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Bot Battle Card -->
+            <!-- Bot Card -->
             <LinearLayout
                 android:id="@+id/cardBot"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="11dp"
                 android:background="@drawable/bg_card_bot"
                 android:orientation="vertical"
-                android:padding="15dp">
+                android:padding="14dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="🤖  Тренировка с Адмиралом-Ботом"
                     android:textColor="@color/text_primary"
-                    android:textSize="17sp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:layout_marginBottom="11dp"
-                    android:text="Офлайн-партия с умным ИИ и зачётом в турнирную таблицу"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="10dp"
+                    android:text="Офлайн-партия с умным ИИ"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
@@ -260,7 +298,7 @@
                     app:cornerRadius="12dp" />
             </LinearLayout>
 
-            <!-- Tournament Leaderboard Card -->
+            <!-- Leaderboard Card -->
             <LinearLayout
                 android:id="@+id/cardLeaderboard"
                 android:layout_width="match_parent"
@@ -270,11 +308,11 @@
                 android:focusable="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="15dp">
+                android:padding="14dp">
 
                 <ImageView
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
                     android:layout_marginEnd="12dp"
                     android:src="@drawable/ic_trophy" />
 
@@ -289,7 +327,7 @@
                         android:layout_height="wrap_content"
                         android:text="Турнирная таблица"
                         android:textColor="@color/accent_gold"
-                        android:textSize="17sp"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -297,7 +335,9 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Рейтинг капитанов и история сражений"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Онлайн-рейтинг и история сражений"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -313,7 +353,289 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- SCREEN 2: LOBBY (WIFI / BLUETOOTH CONNECT) -->
+    <!-- SCREEN 2: ONLINE HUB (QUICK MATCH + PASSWORD ROOMS) -->
+    <ScrollView
+        android:id="@+id/screenOnline"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOnlineBack"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="← Меню" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="🌐 Онлайн-бой"
+                    android:textColor="@color/text_primary"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOnlineReconnect"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="↻" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvOnlineServerStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="14dp"
+                android:background="@drawable/bg_pill"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="10dp"
+                android:text="Подключение к серверу..."
+                android:textColor="@color/accent_cyan"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <!-- ACTIVE WAITING STATE (QUEUE OR CREATED ROOM) -->
+            <LinearLayout
+                android:id="@+id/layoutOnlineWaiting"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="14dp"
+                android:background="@drawable/bg_card_online"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:padding="18dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvOnlineWaitTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Поиск случайного соперника..."
+                    android:textColor="@color/accent_gold"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvOnlineWaitDetail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:text="Сервер автоматически подберёт свободного капитана"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCopyRoomInvite"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="📋 Скопировать код и пароль"
+                    android:visibility="gone"
+                    app:cornerRadius="12dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCancelOnlineWait"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Отменить ожидание"
+                    app:cornerRadius="12dp" />
+            </LinearLayout>
+
+            <!-- CONTROLS WHEN IDLE -->
+            <LinearLayout
+                android:id="@+id/layoutOnlineControls"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- QUICK RANDOM MATCH -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    android:background="@drawable/bg_card_online"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="⚡ Быстрая игра (автоподбор)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="12dp"
+                        android:text="Сервер автоматически случайно распределит вас с другим игроком, выберет первый ход и проконтролирует честность боя."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOnlineQuickPlay"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Найти случайного соперника"
+                        android:textColor="#04151F"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/accent_emerald"
+                        app:cornerRadius="12dp" />
+                </LinearLayout>
+
+                <!-- PRIVATE ROOM: CREATE WITH PASSWORD -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    android:background="@drawable/bg_card_wifi"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🔐 Создать комнату с паролем"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:layout_marginBottom="10dp"
+                        android:text="Для закрытой игры с другом. Код комнаты можно оставить пустым — сервер сгенерирует его сам."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/etCreateRoomCode"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_input"
+                        android:hint="Код комнаты (необязательно, напр. FLEET)"
+                        android:inputType="textCapCharacters"
+                        android:maxLength="12"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_secondary"
+                        android:textSize="14sp" />
+
+                    <EditText
+                        android:id="@+id/etCreateRoomPass"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginBottom="10dp"
+                        android:background="@drawable/bg_input"
+                        android:hint="Придумайте пароль для комнаты"
+                        android:inputType="textPassword"
+                        android:maxLength="24"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_secondary"
+                        android:textSize="14sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOnlineCreateRoom"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Создать комнату"
+                        app:cornerRadius="12dp" />
+                </LinearLayout>
+
+                <!-- PRIVATE ROOM: JOIN BY CODE & PASSWORD -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_card_bt"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🚪 Войти в комнату друга"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:layout_marginBottom="10dp"
+                        android:text="Введите код и пароль комнаты, которые прислал друг"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/etJoinRoomCode"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_input"
+                        android:hint="Код комнаты"
+                        android:inputType="textCapCharacters"
+                        android:maxLength="12"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_secondary"
+                        android:textSize="14sp" />
+
+                    <EditText
+                        android:id="@+id/etJoinRoomPass"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginBottom="10dp"
+                        android:background="@drawable/bg_input"
+                        android:hint="Пароль комнаты"
+                        android:inputType="textPassword"
+                        android:maxLength="24"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_secondary"
+                        android:textSize="14sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOnlineJoinRoom"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Присоединиться"
+                        app:backgroundTint="@color/accent_indigo"
+                        app:cornerRadius="12dp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- SCREEN 3: LOCAL LOBBY (WIFI / BLUETOOTH) -->
     <LinearLayout
         android:id="@+id/screenLobby"
         android:layout_width="match_parent"
@@ -387,7 +709,7 @@
                     android:layout_height="44dp"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:background="@color/bg_card_alt"
+                    android:background="@drawable/bg_input"
                     android:hint="192.168.1.10"
                     android:inputType="text"
                     android:paddingHorizontal="12dp"
@@ -434,7 +756,7 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- SCREEN 3: SHIP PLACEMENT -->
+    <!-- SCREEN 4: SHIP PLACEMENT -->
     <LinearLayout
         android:id="@+id/screenPlacement"
         android:layout_width="match_parent"
@@ -454,12 +776,15 @@
             android:paddingVertical="6dp">
 
             <TextView
+                android:id="@+id/tvPlacementTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="⚓ Расстановка флота"
                 android:textColor="@color/text_primary"
-                android:textSize="18sp"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
             <com.google.android.material.button.MaterialButton
@@ -476,10 +801,12 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:layout_marginBottom="6dp"
+            android:ellipsize="end"
             android:gravity="center"
+            android:maxLines="1"
             android:text="Поставьте 4-палубный корабль (горизонтально)"
             android:textColor="@color/accent_cyan"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <ru.seabattle.lan.ui.BoardView
@@ -534,7 +861,7 @@
             app:cornerRadius="12dp" />
     </LinearLayout>
 
-    <!-- SCREEN 4: BATTLE -->
+    <!-- SCREEN 5: BATTLE (FIXED SINGLE-LINE HEADER — NO JUMPING!) -->
     <LinearLayout
         android:id="@+id/screenBattle"
         android:layout_width="match_parent"
@@ -561,23 +888,23 @@
 
                 <TextView
                     android:id="@+id/tvTurnBanner"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="ВАШ ХОД — ОГОНЬ!"
                     android:textColor="@color/accent_green"
-                    android:maxLines="1"
-                    android:ellipsize="end"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvBattleStats"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="Ваши: 10  |  Враг: 10"
                     android:textColor="@color/text_secondary"
-                    android:maxLines="1"
-                    android:ellipsize="end"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -606,11 +933,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:ellipsize="end"
             android:gravity="center"
+            android:maxLines="1"
             android:text="Нажмите на клетку радара соперника для залпа"
             android:textColor="@color/accent_cyan"
-            android:maxLines="1"
-            android:ellipsize="end"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -626,11 +953,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:ellipsize="end"
             android:gravity="center"
+            android:maxLines="1"
             android:text="Ваш флот"
             android:textColor="@color/text_secondary"
-            android:maxLines="1"
-            android:ellipsize="end"
             android:textSize="12sp" />
 
         <ru.seabattle.lan.ui.BoardView
@@ -641,7 +968,7 @@
             android:layout_weight="0.92" />
     </LinearLayout>
 
-    <!-- SCREEN 5: TOURNAMENT LEADERBOARD -->
+    <!-- SCREEN 6: TOURNAMENT LEADERBOARD (ONLINE + LOCAL + HISTORY) -->
     <LinearLayout
         android:id="@+id/screenLeaderboard"
         android:layout_width="match_parent"
@@ -690,12 +1017,24 @@
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnTabRanking"
+                android:id="@+id/btnTabOnlineRank"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="4dp"
                 android:layout_weight="1"
-                android:text="Рейтинг"
+                android:text="Онлайн"
+                android:textSize="12sp"
+                app:cornerRadius="12dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTabRanking"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:text="Локальный"
+                android:textSize="12sp"
                 app:cornerRadius="12dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -704,7 +1043,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="История боёв"
+                android:text="История"
+                android:textSize="12sp"
                 app:cornerRadius="12dp" />
         </LinearLayout>
 

@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 data class CaptainStats(
     val name: String,
@@ -40,9 +41,18 @@ class TournamentStore(context: Context) {
 
     companion object {
         private const val KEY_PLAYER_NAME = "player_name"
+        private const val KEY_PLAYER_TOKEN = "player_token_uuid"
         private const val KEY_SOUND_ENABLED = "sound_enabled"
         private const val KEY_STATS = "captain_stats_json"
         private const val KEY_HISTORY = "match_history_json"
+    }
+
+    fun getPlayerToken(): String {
+        val existing = prefs.getString(KEY_PLAYER_TOKEN, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_PLAYER_TOKEN, created).apply()
+        return created
     }
 
     fun getPlayerName(): String {
@@ -148,11 +158,11 @@ class TournamentStore(context: Context) {
 
     fun getPlayerRankSummary(playerName: String): String {
         val list = getStandings()
-        if (list.isEmpty()) return "Сыграйте первую партию, чтобы открыть рейтинг"
+        if (list.isEmpty()) return "Онлайн-рейтинг, локальные очки и история боёв"
         val idx = list.indexOfFirst { it.name.equals(playerName, ignoreCase = true) }
-        if (idx < 0) return "Участников в рейтинге: ${list.size}"
+        if (idx < 0) return "Участников в локальном рейтинге: ${list.size}"
         val me = list[idx]
-        return "Ваше место: #${idx + 1} • ${me.points} очк. • Побед: ${me.wins}"
+        return "Локальное место: #${idx + 1} • ${me.points} очк. • Побед: ${me.wins}"
     }
 
     fun getHistory(): List<MatchRecord> {
@@ -195,7 +205,8 @@ class TournamentStore(context: Context) {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                val name = o.optString("name", ""); if (name.isEmpty()) continue
+                val name = o.optString("name", "")
+                if (name.isEmpty()) continue
                 result[name] = CaptainStats(
                     name = name,
                     wins = o.optInt("wins", 0),
